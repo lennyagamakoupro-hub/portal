@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Visite">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="visite/manifest.json">
+<link rel="apple-touch-icon" href="visite/icone-180.png">
+<title>Pyli Visite</title>
+<!-- Pyli Visite (02/12) : la visite filmée et montée SUR le téléphone, sans ordi et sans réseau.
+     Rien ne quitte le téléphone : pas de serveur, pas de bibliothèque externe, pas d'IA.
+     Les vitesses viennent de visite/calcul.js (portage à l'identique du Rust de ~/Bonvallet/mode-visite/vitesses),
+     les textes reprennent le style de rust/portal/src/visite.rs (version ordi). -->
+<style>
+@font-face{font-family:Cinzel;src:url(visite/Cinzel-Bold.ttf) format("truetype");font-weight:700}
+@font-face{font-family:Montserrat;src:url(visite/Montserrat-Bold.ttf) format("truetype");font-weight:700}
+:root{--fond:#000;--carte:#111113;--trait:rgba(255,255,255,.1);--texte:#f5f5f7;--doux:#8e8e93;--accent:#0a84ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--fond);color:var(--texte);font:17px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 18px) 20px calc(env(safe-area-inset-bottom) + 24px);min-height:100dvh;display:flex;flex-direction:column}
+section{display:none;flex:1;flex-direction:column}
+section.vue{display:flex}
+h1{font:700 28px/1.15 Cinzel,serif;letter-spacing:.5px;margin:6px 0 6px}
+h2{font-size:15px;color:var(--doux);font-weight:600;margin:22px 0 8px;text-transform:uppercase;letter-spacing:1px}
+small.sur{display:block;color:var(--doux);font-size:12px;letter-spacing:1.5px;font-weight:700}
+p{color:var(--doux);margin:4px 0 14px}
+label{display:block;margin-top:14px;font-size:13px;font-weight:600;color:#c7c7cc;letter-spacing:.3px}
+input,select,textarea{display:block;width:100%;margin-top:6px;border:0;border-radius:14px;background:#1c1c1e;color:#fff;font:17px -apple-system,sans-serif;padding:0 15px;height:50px;outline:none;box-shadow:0 0 0 1px var(--trait) inset;-webkit-appearance:none;appearance:none}
+textarea{height:auto;padding:13px 15px;resize:none}
+input:focus,select:focus,textarea:focus{box-shadow:0 0 0 2px var(--accent) inset}
+.trio{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{font:inherit;border:0;cursor:pointer}
+.bouton{display:block;width:100%;height:54px;border-radius:16px;background:#1c1c1e;color:#fff;font-weight:600;margin-top:12px;box-shadow:0 0 0 1px var(--trait) inset}
+.principal{background:#fff;color:#000;box-shadow:none}
+.bouton:disabled{opacity:.35}
+.ajout{height:92px;font-size:20px;background:var(--accent);color:#fff;box-shadow:none;margin-top:18px}
+.mini{background:none;color:var(--accent);padding:6px 0;font-size:15px}
+.bas{margin-top:auto;padding-top:18px}
+#liste{list-style:none;margin:0;padding:0}
+#liste li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--trait)}
+#liste img{width:54px;height:96px;object-fit:cover;border-radius:8px;background:#222;flex:none}
+#liste .nom{flex:1;min-width:0}
+#liste .nom b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#liste .nom span{color:var(--doux);font-size:14px}
+#liste .retirer{background:none;color:var(--doux);font-size:26px;width:44px;height:44px}
+.barre{height:8px;border-radius:4px;background:#1c1c1e;overflow:hidden;margin:10px 0}
+.barre i{display:block;height:100%;width:0;background:#fff;transition:width .3s}
+#apercu{display:block;width:46%;max-width:220px;aspect-ratio:9/16;margin:18px auto;border-radius:12px;background:#111}
+#resultat{display:block;width:62%;max-width:280px;aspect-ratio:9/16;margin:10px auto;border-radius:12px;background:#111}
+.note{background:var(--carte);border-radius:14px;padding:14px 16px;color:#c7c7cc;font-size:15px;margin-top:12px}
+#annonce{font-size:15px;min-height:220px}
+#chargement{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px;z-index:50;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#chargement.vue{display:flex}
+#chargement b{font-size:20px;margin-top:22px}
+#chargement p{max-width:300px}
+.roue{width:46px;height:46px;border-radius:50%;border:4px solid rgba(255,255,255,.18);border-top-color:#fff;animation:tourne .9s linear infinite}
+@keyframes tourne{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.roue{animation-duration:3s}}
+#message{color:#ff9f0a;min-height:0}
+</style>
+</head>
+<body>
+<main>
+ <section id="eFiche" aria-label="Fiche du bien">
+  <small class="sur">PYLI · VISITE</small>
+  <h1>Nouvelle visite</h1>
+  <p>Remplis la fiche, puis filme. Tout reste sur ton téléphone, même sans réseau.</p>
+  <label for="fTitre">Titre du bien</label><input id="fTitre" placeholder="ex. T2 rue Lecourbe" maxlength="80" autocapitalize="sentences">
+  <div class="duo">
+   <div><label for="fMode">Location ou vente</label><select id="fMode"><option value="location">Location</option><option value="vente">Vente</option></select></div>
+   <div><label for="fType">Type</label><input id="fType" placeholder="T2, studio…" maxlength="40"></div>
+  </div>
+  <div class="trio">
+   <div><label for="fSurface">Surface (m²)</label><input id="fSurface" inputmode="decimal" placeholder="41" maxlength="12"></div>
+   <div><label for="fPieces">Pièces</label><input id="fPieces" inputmode="numeric" placeholder="2" maxlength="12"></div>
+   <div><label for="fEtage">Étage</label><input id="fEtage" placeholder="8" maxlength="12"></div>
+  </div>
+  <label for="fPrix" id="lPrix">Loyer</label><input id="fPrix" placeholder="ex. 1 652 € CC" maxlength="40">
+  <label for="fPoints">Points forts (un par ligne, dans l'ordre de la visite)</label><textarea id="fPoints" rows="4" placeholder="Vue tour Eiffel&#10;Meublé&#10;Ascenseur"></textarea>
+  <p id="message" role="alert"></p>
+  <div class="bas"><button class="bouton principal" id="bCommencer" type="button">Commencer la visite</button></div>
+ </section>
+
+ <section id="eVisite" aria-label="Visite en cours">
+  <small class="sur">VISITE EN COURS</small>
+  <h1 id="vTitre">Visite</h1>
+  <button class="mini" id="bFiche" type="button" style="align-self:flex-start">Modifier la fiche</button>
+  <p id="vCompte">Aucune vidéo pour l'instant</p>
+  <ul id="liste"></ul>
+  <button class="bouton ajout" id="bAjout" type="button">+ Ajouter des vidéos</button>
+  <input type="file" id="fichiers" accept="video/*" multiple hidden>
+  <p id="vMessage" role="alert" style="color:#ff9f0a"></p>
+  <div class="bas"><button class="bouton principal" id="bTerminer" type="button" disabled>Terminer et monter la vidéo</button>
+   <p style="text-align:center;font-size:14px;margin-top:10px">Le montage se fait sur le téléphone. Garde Pyli ouvert pendant ce temps.</p></div>
+ </section>
+
+ <section id="eTravail" aria-label="Montage">
+  <small class="sur">MONTAGE</small>
+  <h1>Montage de la vidéo</h1>
+  <p id="tEtape" aria-live="polite">Préparation…</p>
+  <div class="barre"><i id="tBarre"></i></div>
+  <canvas id="apercu" width="1080" height="1920"></canvas>
+  <div class="note"><b>Garde Pyli ouvert.</b> Safari arrête le montage si tu changes d'appli ou si l'écran s'éteint. S'il est interrompu, il reprend quand tu reviens.</div>
+ </section>
+
+ <section id="ePrete" aria-label="Vidéo prête">
+  <small class="sur">C'EST PRÊT</small>
+  <h1>Vidéo prête</h1>
+  <video id="resultat" controls playsinline muted></video>
+  <p id="pInfo" style="text-align:center"></p>
+  <button class="bouton principal" id="bEnregistrer" type="button">Enregistrer sur le téléphone</button>
+  <a id="lien" hidden></a>
+  <button class="bouton" id="bOrdi" type="button">Envoyer sur un ordi</button>
+  <div class="note" id="nOrdi" hidden>Enregistre d'abord la vidéo sur le téléphone. Ensuite, si l'ordi a Pyli : ouvre l'appli Pyli sur ce téléphone (même Wi-Fi que l'ordi), touche « Photos », choisis la vidéo et glisse-la vers le haut. Sans Pyli : AirDrop ou un câble.</div>
+  <h2>Annonce (brouillon)</h2>
+  <textarea id="annonce" rows="10" readonly></textarea>
+  <button class="bouton" id="bCopier" type="button">Copier l'annonce</button>
+  <button class="bouton" id="bNouvelle" type="button" style="margin-top:28px">Nouvelle visite</button>
+ </section>
+</main>
+
+<div id="chargement" role="status" aria-live="polite"><div class="roue"></div><b id="cTitre">Préparation de la vidéo…</b><p id="cTexte">L'iPhone prépare la vidéo. Ça peut prendre un moment pour une longue vidéo.</p><button class="mini" id="cAnnuler" type="button" hidden>Fermer</button></div>
+
+<script src="visite/calcul.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const CLE = 'pyliVisite', FIN = 3.0, OUT_W = 1080, OUT_H = 1920;
+const CHAMPS = { titre: 'fTitre', mode: 'fMode', type: 'fType', surface: 'fSurface', pieces: 'fPieces', etage: 'fEtage', prix: 'fPrix', points: 'fPoints' };
+window.__mesures = {};
+
+// ---------- mémoire du téléphone ----------
+let etat = (() => { try { return JSON.parse(localStorage.getItem(CLE)) || {}; } catch (e) { return {}; } })();
+const garder = () => localStorage.setItem(CLE, JSON.stringify(etat));
+const base = new Promise((ok, ko) => { const r = indexedDB.open('pyli-visite', 1);
+  r.onupgradeneeded = () => { r.result.createObjectStore('videos', { keyPath: 'id' }); r.result.createObjectStore('resultat'); };
+  r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
+async function db(magasin, mode, f) { const d = await base; return new Promise((ok, ko) => { const t = d.transaction(magasin, mode), r = f(t.objectStore(magasin)); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => ko(t.error); }); }
+// Safari en navigation privée refuse de garder un fichier dans IndexedDB : la vidéo reste alors en mémoire, tant que la page est ouverte.
+const memoire = new Map();
+async function garderVideo(x) { try { await db('videos', 'readwrite', s => s.put(x)); } catch (e) { memoire.set(x.id, x.blob); await db('videos', 'readwrite', s => s.put({ ...x, blob: null })); } }
+const lesVideos = async () => ((await db('videos', 'readonly', s => s.getAll())) || []).map(x => ({ ...x, blob: x.blob || memoire.get(x.id) || null })).sort((a, b) => a.ajoute - b.ajoute);
+
+function montrer(id) { for (const s of document.querySelectorAll('main section')) s.classList.toggle('vue', s.id === id); scrollTo(0, 0); }
+function chargement(titre, texte) { const c = $('chargement'); clearTimeout(chargement.t); $('cAnnuler').hidden = true;
+  if (!titre) return c.classList.remove('vue'); $('cTitre').textContent = titre; $('cTexte').textContent = texte || ''; c.classList.add('vue');
+  chargement.t = setTimeout(() => { $('cAnnuler').hidden = false; }, 4000); }
+$('cAnnuler').onclick = () => chargement();
+
+// ---------- la fiche ----------
+function lireFiche() { const f = {}; for (const k in CHAMPS) f[k] = $(CHAMPS[k]).value; return f; }
+function remplirFiche(f) { for (const k in CHAMPS) if (f && f[k] != null) $(CHAMPS[k]).value = f[k]; $('lPrix').textContent = $('fMode').value === 'vente' ? 'Prix' : 'Loyer'; }
+$('fMode').onchange = () => { $('lPrix').textContent = $('fMode').value === 'vente' ? 'Prix' : 'Loyer'; garderFiche(); };
+function garderFiche() { etat.fiche = lireFiche(); garder(); }
+for (const k in CHAMPS) $(CHAMPS[k]).addEventListener('input', garderFiche);
+$('bCommencer').onclick = () => {
+  if (!$('fTitre').value.trim()) { $('message').textContent = 'Donne un titre au bien.'; $('fTitre').focus(); return; }
+  $('message').textContent = ''; garderFiche(); etat.etape = 'visite'; garder(); ouvrirVisite();
+};
+$('bFiche').onclick = () => { etat.etape = 'fiche'; garder(); $('bCommencer').textContent = 'Revenir à la visite'; montrer('eFiche'); };
+
+// ---------- la visite : un seul écran ----------
+const duree = s => { s = Math.round(s); return Math.floor(s / 60) + ' min ' + String(s % 60).padStart(2, '0'); };
+async function ouvrirVisite() { $('vTitre').textContent = (etat.fiche && etat.fiche.titre) || 'Visite'; montrer('eVisite'); await listeVideos(); }
+async function listeVideos() {
+  const v = await lesVideos(), ul = $('liste'); ul.textContent = '';
+  for (const x of v) {
+    const li = document.createElement('li'), im = document.createElement('img'), n = document.createElement('div'), b = document.createElement('b'), sp = document.createElement('span'), r = document.createElement('button');
+    im.src = x.vignette || ''; im.alt = ''; b.textContent = x.nom; sp.textContent = duree(x.duree) + (x.blob ? ' · reçue ✓' : ' · perdue (Pyli a été fermé) : retire-la et rajoute-la');
+    n.className = 'nom'; n.append(b, sp); r.className = 'retirer'; r.type = 'button'; r.textContent = '×'; r.setAttribute('aria-label', 'Retirer ' + x.nom);
+    r.onclick = async () => { if (confirm('Retirer cette vidéo de la visite ?')) { await db('videos', 'readwrite', s => s.delete(x.id)); listeVideos(); } };
+    li.append(im, n, r); ul.append(li);
+  }
+  const ok = v.filter(x => x.blob), t = ok.reduce((a, x) => a + x.duree, 0);
+  $('vCompte').textContent = ok.length ? `${ok.length} vidéo${ok.length > 1 ? 's' : ''} · ${duree(t)}` : "Aucune vidéo pour l'instant";
+  $('bTerminer').disabled = !ok.length;
+}
+// De l'ouverture du sélecteur jusqu'à l'arrivée du fichier, iOS prépare la vidéo sans rien montrer : on le montre.
+$('bAjout').onclick = () => { $('vMessage').textContent = ''; chargement('Préparation de la vidéo…', "L'iPhone prépare la vidéo. Ça peut prendre un moment pour une longue vidéo."); $('fichiers').click(); };
+$('fichiers').addEventListener('cancel', () => chargement());
+$('fichiers').onchange = async e => {
+  const fs = [...e.target.files]; e.target.value = '';
+  if (!fs.length) return chargement();
+  let rates = [];
+  for (let i = 0; i < fs.length; i++) {
+    chargement(fs.length > 1 ? `Lecture de la vidéo ${i + 1} sur ${fs.length}…` : 'Lecture de la vidéo…', fs[i].name);
+    try { const m = await lireMeta(fs[i]);
+      await garderVideo({ id: Date.now() + '-' + i + '-' + Math.random().toString(36).slice(2, 7), nom: fs[i].name, duree: m.duree, vignette: m.vignette, blob: fs[i], ajoute: Date.now() + i });
+    } catch (err) { rates.push(fs[i].name + ' (' + ((err && err.message) || 'erreur') + ')'); }
+  }
+  chargement(); await listeVideos();
+  if (rates.length) $('vMessage').textContent = 'Pas ajoutée : ' + rates.join(', ');
+};
+function ouvrir(blob, preload) { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = preload; v.src = URL.createObjectURL(blob); return v; }
+// on détache la vidéo AVANT de libérer son adresse, sinon WebKit la relit (WebKitBlobResource error 1)
+function lacher(v) { const u = v.src; v.onerror = null; v.removeAttribute('src'); v.load(); URL.revokeObjectURL(u); }
+function attendre(v, ev, ms) { return new Promise((ok, ko) => { const t = setTimeout(() => ko(new Error('vidéo illisible')), ms || 60000);
+  v.addEventListener(ev, () => { clearTimeout(t); ok(); }, { once: true }); v.addEventListener('error', () => { clearTimeout(t); ko(new Error('vidéo illisible')); }, { once: true }); }); }
+async function chercher(v, t) { const p = attendre(v, 'seeked'); v.currentTime = t; await p; }
+async function lireMeta(f) {
+  const v = ouvrir(f, 'auto');
+  try { await attendre(v, 'loadeddata'); if (!isFinite(v.duration) || !v.videoWidth) throw new Error('vidéo illisible');
+    await chercher(v, Math.min(1, v.duration / 3));
+    const c = document.createElement('canvas'); c.width = 108; c.height = 192; const x = c.getContext('2d');
+    const k = Math.max(c.width / v.videoWidth, c.height / v.videoHeight); x.drawImage(v, (c.width - v.videoWidth * k) / 2, (c.height - v.videoHeight * k) / 2, v.videoWidth * k, v.videoHeight * k);
+    return { duree: v.duration, vignette: c.toDataURL('image/jpeg', 0.7) };
+  } finally { lacher(v); }
+}
+
+// ---------- écran allumé ----------
+let verrou = null, travailEnCours = false;
+async function eveil() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') verrou = await navigator.wakeLock.request('screen'); } catch (e) {} }
+function dormir() { try { verrou && verrou.release(); } catch (e) {} verrou = null; }
+let reprise = null;   // appelée quand la page redevient visible pendant un montage
+document.addEventListener('visibilitychange', () => { if (!travailEnCours) return; if (document.visibilityState === 'visible') { eveil(); reprise && reprise(true); } else reprise && reprise(false); });
+
+// ---------- analyse : les vitesses ----------
+function avance(texte, p) { $('tEtape').textContent = `${texte} ${Math.floor(p * 100)} %`; $('tBarre').style.width = (p * 100).toFixed(1) + '%'; }
+async function analyser(blob, av) {
+  const v = ouvrir(blob, 'auto'), W = 216, H = 384, FPS = 15;
+  try {
+    await attendre(v, 'loadeddata');
+    const n = Math.round(v.duration * FPS);   // nombre d'images que donne le filtre fps de ffmpeg
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high';
+    const nb = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1));
+    const ouvriers = Array.from({ length: nb }, () => new Worker('visite/calcul.js'));
+    const res = new Array(Math.max(0, n - 2)); let fait = 0, envoye = 0, attente = null;
+    const finis = new Promise((ok, ko) => { ouvriers.forEach(o => { o.onmessage = e => { res[e.data.i] = e.data.r; fait++; av(fait / res.length); if (attente) { const a = attente; attente = null; a(); } if (fait === res.length && envoye === res.length) ok(); }; o.onerror = e => ko(new Error('calcul : ' + e.message)); }); });
+    const gris = [];
+    for (let k = 0; k < n; k++) {
+      // ffmpeg (fps=15) garde la dernière image AVANT le milieu du pas, (k + 0,5)/15 : vérifié image par image sur le 41 m² (02/12)
+      await chercher(v, Math.max(0, Math.min((k + 0.5) / FPS - 0.002, v.duration - 0.001)));
+      x.drawImage(v, 0, 0, W, H);
+      const d = x.getImageData(0, 0, W, H).data, y = new Uint8Array(W * H);
+      // le gris de ffmpeg (format=gray) = la luminance BT.709 en pleine plage
+      for (let p = 0, q = 0; q < y.length; p += 4, q++) y[q] = Math.round(0.2126 * d[p] + 0.7152 * d[p + 1] + 0.0722 * d[p + 2]);
+      gris[k] = y;
+      if (k >= 2) { const a = gris[k - 2]; gris[k - 2] = null; ouvriers[envoye % nb].postMessage({ i: k - 2, a: a.buffer, b: y.slice().buffer }, [a.buffer]); envoye++;
+        if (envoye - fait > nb * 3) await new Promise(o => { attente = o; }); }
+    }
+    if (res.length) await finis;
+    ouvriers.forEach(o => o.terminate());
+    return { n, plan: morceaux(decider(res), n) };
+  } finally { lacher(v); }
+}
+
+// ---------- les textes (mêmes règles que rust/portal/src/visite.rs) ----------
+function champ(f, k, max) { let s = f && f[k] != null ? String(f[k]) : ''; s = [...s].filter(c => c === '\n' || !/[\u0000-\u001f\u007f-\u009f]/.test(c)).slice(0, max).join(''); return s.trim(); }
+function points(f) { const brut = Array.isArray(f.points) ? f.points : String(f.points || '').split(/\r?\n/);
+  return brut.map(p => [...String(p).trim().replace(/^[-•*]+/, '').trim()].slice(0, 60).join('')).filter(p => p).slice(0, 8); }
+const sansM2 = s => s.replace(/[mM² ]+$/, '');
+function etageTexte(e) { e = e.trim(); if (!e) return ''; if (e === '0' || e === 'RDC' || e === 'rdc') return 'Rez-de-chaussée'; if (e === '1') return '1er étage'; if (/^[0-9]+$/.test(e)) return e + 'e étage'; return e; }
+function textes(f) {
+  const maj = s => s.toUpperCase();
+  const titre = champ(f, 'titre', 80), typ = champ(f, 'type', 40), surf = champ(f, 'surface', 12), pieces = champ(f, 'pieces', 12), etage = champ(f, 'etage', 12), prix = champ(f, 'prix', 40);
+  const vente = champ(f, 'mode', 10) === 'vente';
+  const titreC = { haut: maj((typ ? typ + ' · ' : '') + (vente ? 'À vendre' : 'À louer')), grand: maj(titre), bas: '' };
+  const piecesT = pieces ? `${pieces} pièce${pieces.trim() === '1' ? '' : 's'}` : '';
+  const ligne = [piecesT, etageTexte(etage)].filter(Boolean);
+  const infos = (surf || ligne.length) ? { haut: '', grand: surf ? maj(sansM2(surf)) + ' M²' : '', bas: maj(ligne.join(' · ')) } : null;
+  const pts = points(f).map(p => ({ etiquette: maj(p) }));
+  const cc = prix.toUpperCase().includes('CC') || prix.toLowerCase().includes('charges comprises');
+  let montant = prix.split(/\s+/).filter(m => m && m.toUpperCase() !== 'CC' && m.toUpperCase() !== 'HC').join(' ');
+  if (montant && !montant.includes('€')) montant += ' €';
+  const prixC = prix ? { haut: vente ? 'PRIX' : 'LOYER', grand: maj(montant), bas: cc ? 'CHARGES COMPRISES' : '' } : null;
+  const resume = maj([surf ? sansM2(surf) + ' m²' : '', ligne.join(' · ')].filter(Boolean).join(' · '));
+  return { titreC, infos, pts, prixC, resume };
+}
+// les passages à vitesse normale, en secondes de la vidéo montée
+function lents(plans) { let t = 0; const l = []; for (const p of plans) for (const [a, b, v] of p) { const d = (b - a) / v; if (v === 1) l.push([t, t + d]); t += d; } return l; }
+const dureeFinale = plans => plans.flat().reduce((s, [a, b, v]) => s + (b - a) / v, 0);
+// quand montrer chaque texte : jamais deux à la fois ; prix sur le dernier passage lent, points forts sur les plus longs des autres
+function calendrier(t, ls, titre, infos, pts, prix) {
+  const finTitre = Math.min(3.6, t * 0.4), c = [[titre, 0.2, finTitre]];
+  const l = ls.map(([a, b]) => [Math.max(a, finTitre + 0.5), Math.min(b, t)]).filter(([a, b]) => b - a >= 2.2);
+  if (prix && t >= 8) {
+    const p = l.pop(); const [a, b] = p ? [p[0], t - p[1] < 2 ? t : Math.min(Math.max(p[1], p[0] + 3), t)] : [Math.max(t - 4, t * 0.6), t];
+    c.push([prix, a, b]);
+  }
+  const tous = (infos ? [infos] : []).concat(pts);
+  l.sort((x, y) => (y[1] - y[0]) - (x[1] - x[0])); l.length = Math.min(l.length, tous.length); l.sort((x, y) => x[0] - y[0]);
+  for (let k = 0; k < Math.min(tous.length, l.length); k++) { const [a, b] = l[k], d = Math.min(b - a, 3.2), debut = a + (b - a - d) / 2; c.push([tous[k], debut, debut + d]); }
+  c.sort((x, y) => x[1] - y[1]);
+  return c.map(([k, a, b]) => [k, Math.round(a * 100) / 100, Math.round(b * 100) / 100]);
+}
+function annonce(f) {
+  const titre = champ(f, 'titre', 80), typ = champ(f, 'type', 40), surf = sansM2(champ(f, 'surface', 12)), pieces = champ(f, 'pieces', 12), etage = champ(f, 'etage', 12), prix = champ(f, 'prix', 40);
+  const vente = champ(f, 'mode', 10) === 'vente';
+  let o = titre.toUpperCase() + '\n\n', l1 = (typ || 'Bien') + ' ' + (vente ? 'à vendre' : 'à louer');
+  if (surf) l1 += ` de ${surf} m²`;
+  if (pieces) l1 += `, ${pieces} pièce${pieces === '1' ? '' : 's'}`;
+  if (etage === '0' || etage === 'RDC' || etage === 'rdc') l1 += ', en rez-de-chaussée'; else if (etage === '1') l1 += ', au 1er étage'; else if (/^[0-9]+$/.test(etage)) l1 += `, au ${etage}e étage`; else if (etage) l1 += ', ' + etage;
+  o += l1 + '.\n';
+  if (prix) o += `${vente ? 'Prix' : 'Loyer'} : ${prix}.\n`;
+  const pts = points(f); if (pts.length) { o += '\nLes points forts :\n'; for (const p of pts) o += `- ${p}\n`; }
+  return o + '\nLa visite en vidéo accompagne cette annonce.\nRenseignements et visites : Cabinet Bonvallet, 01 45 57 50 06, cabinet-bonvallet.com\n\n(Brouillon écrit automatiquement d\'après la fiche de visite : à relire avant de publier.)\n';
+}
+
+// ---------- dessin (mises en page de dessiner / dessiner_fin, version ordi) ----------
+const POL_T = 'Cinzel, Montserrat', POL = 'Montserrat';
+function largeur(x, pol, taille, esp, t) { x.font = `700 ${taille}px ${pol}`; let l = 0; for (const c of t) l += x.measureText(c).width + esp; return t ? l - esp : 0; }
+function ecrire(x, pol, taille, esp, X, Y, t) { x.font = `700 ${taille}px ${pol}`; for (const c of t) { x.fillText(c, X, Y); X += x.measureText(c).width + esp; } }
+function calque(x, c, alpha) {
+  const w = OUT_W, h = OUT_H, s = 1, gauche = 90 * s, dispo = w - 180 * s, basPage = h - 300 * s;
+  x.save(); x.globalAlpha = alpha;
+  const g = x.createLinearGradient(0, h * 0.45, 0, h); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.6)'); x.fillStyle = g; x.fillRect(0, h * 0.45, w, h * 0.55);
+  x.fillStyle = '#fff'; x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 24; x.shadowOffsetY = 4; x.textBaseline = 'alphabetic';
+  if (c.etiquette != null) {
+    let tt = 40 * s; while (tt > 18 * s && largeur(x, POL, tt, 10 * s, c.etiquette) > dispo - 114 * s) tt *= 0.94;
+    x.fillRect(gauche, basPage - tt * 0.36, 90 * s, 4 * s);
+    ecrire(x, POL, tt, 10 * s, gauche + 114 * s, basPage, c.etiquette);
+  } else {
+    const pt = 34 * s, pe = 12 * s; let gt = 190 * s, y = basPage;
+    while (gt > 40 * s && largeur(x, POL_T, gt, 2 * s, c.grand) > dispo) gt *= 0.94;
+    if (c.bas) { ecrire(x, POL, pt, 8 * s, gauche, y, c.bas); y -= pt + 24 * s; }
+    if (c.grand) { if (c.bas) { x.fillRect(gauche, y - 4 * s, 120 * s, 4 * s); y -= 46 * s; } ecrire(x, POL_T, gt, 2 * s, gauche, y, c.grand); y -= gt * 0.72 + 30 * s; }
+    if (c.haut) ecrire(x, POL, pt, pe, gauche, y, c.haut);
+  }
+  x.restore();
+}
+function carteFin(x, logo, resume, alpha) {
+  const w = OUT_W, h = OUT_H, s = 1; x.save(); x.fillStyle = '#000'; x.fillRect(0, 0, w, h); x.globalAlpha = alpha; x.fillStyle = '#fff'; x.textBaseline = 'alphabetic';
+  const cible = Math.floor(w * 0.72), ch = Math.floor(logo.naturalHeight * cible / logo.naturalWidth), x0 = Math.floor((w - cible) / 2), y0 = Math.floor(h * 0.36);
+  x.drawImage(logo, x0, y0, cible, ch);
+  const centre = (pol, t, e, y, txt) => ecrire(x, pol, t, e, (w - largeur(x, pol, t, e, txt)) / 2, y, txt);
+  let y = y0 + ch + 110 * s;
+  if (resume) { let ts = 30 * s; while (ts > 14 * s && largeur(x, POL, ts, 6 * s, resume) > w - 120 * s) ts *= 0.94; centre(POL, ts, 6 * s, y, resume); y += 100 * s; }
+  centre(POL, 64 * s, 3 * s, y, '01 45 57 50 06');
+  centre(POL, 26 * s, 6 * s, y + 60 * s, 'CABINET-BONVALLET.COM');
+  x.restore();
+}
+function image(v, x, petit) {
+  const w = OUT_W, h = OUT_H, vw = v.videoWidth, vh = v.videoHeight;
+  if (Math.abs(vw / vh - w / h) < 0.01) return x.drawImage(v, 0, 0, w, h);
+  // orientation différente : fond flou (petite image agrandie), vidéo entière au centre
+  const p = petit.getContext('2d'), k = Math.max(petit.width / vw, petit.height / vh);
+  p.drawImage(v, (petit.width - vw * k) / 2, (petit.height - vh * k) / 2, vw * k, vh * k);
+  x.imageSmoothingQuality = 'high'; x.drawImage(petit, 0, 0, w, h);
+  const c = Math.min(w / vw, h / vh); x.drawImage(v, (w - vw * c) / 2, (h - vh * c) / 2, vw * c, vh * c);
+}
+const chargerImage = src => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('logo introuvable')); i.src = src; });
+
+// ---------- rendu : la vidéo rejouée dans le canvas, enregistrée ----------
+async function rendre(videos, plans, fiche, av) {
+  await Promise.all([document.fonts.load('700 40px Cinzel'), document.fonts.load('700 40px Montserrat')]);
+  const logo = await chargerImage('visite/logo-blanc.png');
+  const tx = textes(fiche), T = dureeFinale(plans), total = T + FIN;
+  const cal = calendrier(T, lents(plans), tx.titreC, tx.infos, tx.pts, tx.prixC);
+  window.__mesures.calendrier = cal.map(([k, a, b]) => [k.etiquette || k.grand, a, b]); window.__mesures.dureeMontee = T;
+  const cv = $('apercu'), x = cv.getContext('2d'), petit = document.createElement('canvas'); petit.width = 135; petit.height = 240;
+  x.fillStyle = '#000'; x.fillRect(0, 0, OUT_W, OUT_H);
+  const type = ['video/mp4', 'video/webm'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+  if (!type || !cv.captureStream) throw new Error("ce téléphone ne sait pas enregistrer de vidéo depuis une page (MediaRecorder absent)");
+  const flux = cv.captureStream(30), rec = new MediaRecorder(flux, { mimeType: type, videoBitsPerSecond: 8e6 }), morceauxRec = [];
+  rec.ondataavailable = e => e.data && e.data.size && morceauxRec.push(e.data);
+  const arrete = new Promise(ok => { rec.onstop = ok; });
+  // chaque texte est dessiné UNE fois (comme les PNG de la version ordi), puis posé en fondu : dessiner l'ombre à chaque image
+  // coûtait trop cher et WebKit figeait la lecture de la vidéo (essai du 02/12). Seul le bas de l'image porte du texte.
+  const Y0 = Math.round(OUT_H * 0.4), toile = () => { const c = document.createElement('canvas'); c.width = OUT_W; c.height = OUT_H - Y0; return c; };
+  const prets = cal.map(([k, a, b]) => { const c = toile(), cx = c.getContext('2d'); cx.translate(0, -Y0); calque(cx, k, 1); return [c, a, b]; });
+  const fin = document.createElement('canvas'); fin.width = OUT_W; fin.height = OUT_H; carteFin(fin.getContext('2d'), logo, tx.resume, 1);
+  const dessinerCalques = tm => { for (const [c, a, b] of prets) if (tm >= a && tm <= b) { x.globalAlpha = Math.max(0, Math.min(1, (tm - a) / 0.4, (b - tm) / 0.4)); x.drawImage(c, 0, Y0); x.globalAlpha = 1; } };
+  let decalage = 0;
+  for (let i = 0; i < videos.length; i++) {
+    const plan = plans[i], v = ouvrir(videos[i].blob, 'auto');
+    await attendre(v, 'loadeddata'); await chercher(v, plan[0][0]);
+    image(v, x, petit); dessinerCalques(decalage);
+    if (i === 0) rec.start(1000); else rec.resume();
+    await new Promise((ok, ko) => {
+      let seg = 0, fini = false, avant = 0;
+      const cumul = plan.map(([a, b, vit]) => { const c = avant; avant += (b - a) / vit; return c; });
+      const finPlan = plan[plan.length - 1][1];
+      v.playbackRate = plan[0][2];
+      reprise = vue => { if (fini) return; if (vue) { rec.state === 'paused' && rec.resume(); v.play().catch(() => {}); } else { v.pause(); rec.state === 'recording' && rec.pause(); } };
+      // 02/12 : on dessine à chaque NOUVELLE image de la vidéo (requestVideoFrameCallback). Avec une boucle requestAnimationFrame,
+      // WebKit figeait la vidéo dès qu'on changeait sa vitesse (currentTime bloqué, montage 4 fois trop long).
+      const suivant = () => v.requestVideoFrameCallback ? v.requestVideoFrameCallback(tour) : requestAnimationFrame(tour);
+      const finir = () => { if (!fini) { fini = true; v.pause(); ok(); } };
+      v.onended = finir;
+      const tour = (maintenant, md) => {
+        if (fini) return;
+        const ct = md && md.mediaTime != null ? md.mediaTime : v.currentTime;
+        while (seg < plan.length - 1 && ct >= plan[seg][1]) { seg++; v.playbackRate = plan[seg][2]; (window.__mesures.changements = window.__mesures.changements || []).push([Math.round(performance.now()), +ct.toFixed(2), plan[seg][2]]); }
+        const tm = decalage + cumul[seg] + Math.max(0, ct - plan[seg][0]) / plan[seg][2];
+        image(v, x, petit); dessinerCalques(tm); av(Math.min(1, tm / total));
+        if (v.ended || ct >= finPlan - 0.02) return finir();
+        suivant();
+      };
+      v.onerror = () => { fini = true; ko(new Error('lecture de la vidéo impossible')); };
+      v.play().then(suivant, e => { fini = true; ko(e); });
+    });
+    decalage += plan.reduce((s, [a, b, vit]) => s + (b - a) / vit, 0);
+    lacher(v);
+    if (i < videos.length - 1) rec.pause();
+  }
+  // la dernière image : fond noir, logo, le bien, téléphone et site, en fondu (0,6 s) pendant 3 s
+  await new Promise(ok => { let t0 = performance.now(), pause = 0, cache = null;
+    reprise = vue => { if (!vue) { cache = performance.now(); rec.state === 'recording' && rec.pause(); } else if (cache) { pause += performance.now() - cache; cache = null; rec.state === 'paused' && rec.resume(); } };
+    const tour = () => { if (cache) return requestAnimationFrame(tour); const el = (performance.now() - t0 - pause) / 1000; x.fillStyle = '#000'; x.fillRect(0, 0, OUT_W, OUT_H); x.globalAlpha = Math.min(1, el / 0.6); x.drawImage(fin, 0, 0); x.globalAlpha = 1; av(Math.min(1, (T + el) / total)); if (el >= FIN) ok(); else requestAnimationFrame(tour); };
+    tour(); });
+  reprise = null; rec.stop(); await arrete;
+  return new Blob(morceauxRec, { type: rec.mimeType || type });
+}
+
+// ---------- Terminer : analyse puis montage ----------
+$('bTerminer').onclick = async () => {
+  const videos = (await lesVideos()).filter(x => x.blob); if (!videos.length) return;
+  etat.etape = 'travail'; garder(); montrer('eTravail'); travailEnCours = true; eveil();
+  try {
+    const t0 = performance.now(), plans = [];
+    for (let i = 0; i < videos.length; i++) { const r = await analyser(videos[i].blob, p => avance('Analyse…', (i + p) / videos.length)); plans.push(r.plan); }
+    const t1 = performance.now(); window.__mesures.plans = plans; window.__mesures.analyseMs = Math.round(t1 - t0);
+    avance('Montage…', 0);
+    const blob = await rendre(videos, plans, etat.fiche || {}, p => avance('Montage…', p));
+    window.__mesures.montageMs = Math.round(performance.now() - t1);
+    const r = { blob, nom: nomFichier(blob.type), annonce: annonce(etat.fiche || {}) };
+    try { await db('resultat', 'readwrite', s => s.put(r, 'final')); } catch (e) { resultatMemoire = r; }
+    etat.etape = 'prete'; garder(); await ouvrirPrete();
+  } catch (e) {
+    etat.etape = 'visite'; garder(); await ouvrirVisite(); $('vMessage').textContent = 'Le montage a échoué : ' + ((e && e.message) || e);
+  } finally { travailEnCours = false; reprise = null; dormir(); }
+};
+function nomFichier(type) { const t = ((etat.fiche && etat.fiche.titre) || 'visite').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60); return `Visite ${t}.${/mp4/.test(type) ? 'mp4' : 'webm'}`; }
+
+// ---------- vidéo prête ----------
+let fichierFinal = null, resultatMemoire = null;
+async function ouvrirPrete() {
+  const r = resultatMemoire || await db('resultat', 'readonly', s => s.get('final'));
+  if (!r) { etat.etape = 'visite'; garder(); return ouvrirVisite(); }
+  fichierFinal = new File([r.blob], r.nom, { type: r.blob.type });
+  const u = URL.createObjectURL(r.blob); $('resultat').src = u; $('lien').href = u; $('lien').download = r.nom;
+  $('pInfo').textContent = `${(r.blob.size / 1e6).toFixed(1).replace('.', ',')} Mo · ${r.nom}`;
+  $('annonce').value = r.annonce; montrer('ePrete');
+}
+$('bEnregistrer').onclick = async () => {
+  if (!fichierFinal) return;
+  if (navigator.canShare && navigator.canShare({ files: [fichierFinal] })) {
+    try { await navigator.share({ files: [fichierFinal], title: fichierFinal.name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  $('lien').click();   // sinon : téléchargement simple
+};
+$('bOrdi').onclick = () => { $('nOrdi').hidden = !$('nOrdi').hidden; };
+$('bCopier').onclick = async () => { const t = $('annonce'); try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand('copy'); } $('bCopier').textContent = 'Annonce copiée ✓'; setTimeout(() => { $('bCopier').textContent = "Copier l'annonce"; }, 2000); };
+$('bNouvelle').onclick = async () => {
+  if (!confirm('Commencer une nouvelle visite ? La vidéo et les vidéos de cette visite seront effacées du téléphone (enregistre-la avant).')) return;
+  await db('videos', 'readwrite', s => s.clear()); await db('resultat', 'readwrite', s => s.clear()); memoire.clear(); resultatMemoire = null;
+  etat = {}; garder(); for (const k in CHAMPS) $(CHAMPS[k]).value = k === 'mode' ? 'location' : ''; $('bCommencer').textContent = 'Commencer la visite'; montrer('eFiche');
+};
+
+// ---------- démarrage : on revient où on en était ----------
+remplirFiche(etat.fiche);
+if (etat.etape === 'visite') ouvrirVisite();
+else if (etat.etape === 'travail') { etat.etape = 'visite'; garder(); ouvrirVisite().then(() => { $('vMessage').textContent = 'Le montage a été interrompu. Touche « Terminer » pour le relancer.'; }); }
+else if (etat.etape === 'prete') ouvrirPrete();
+else montrer('eFiche');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('visite-sw.js', { scope: './visite' }).catch(() => {});
+</script>
+</body>
+</html>
