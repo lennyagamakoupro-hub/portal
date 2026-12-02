@@ -114,7 +114,8 @@ button{font:inherit;border:0;cursor:pointer}
   <h1>Vidéo prête</h1>
   <video id="resultat" controls playsinline muted></video>
   <p id="pInfo" style="text-align:center"></p>
-  <button class="bouton principal" id="bEnregistrer" type="button">Enregistrer sur le téléphone</button>
+  <button class="bouton principal" id="bEnregistrer" type="button">Mettre dans Photos</button>
+  <p class="note" id="nPhotos" style="text-align:center">Puis touche « Enregistrer la vidéo » : elle arrive dans Photos.</p>
   <a id="lien" hidden></a>
   <button class="bouton" id="bOrdi" type="button">Envoyer sur un ordi</button>
   <div class="note" id="nOrdi" hidden>Enregistre d'abord la vidéo sur le téléphone. Ensuite, si l'ordi a Pyli : ouvre l'appli Pyli sur ce téléphone (même Wi-Fi que l'ordi), touche « Photos », choisis la vidéo et glisse-la vers le haut. Sans Pyli : AirDrop ou un câble.</div>
@@ -366,7 +367,13 @@ async function rendre(videos, plans, fiche, av) {
   const Y0 = Math.round(OUT_H * 0.4), toile = () => { const c = document.createElement('canvas'); c.width = OUT_W; c.height = OUT_H - Y0; return c; };
   const prets = cal.map(([k, a, b]) => { const c = toile(), cx = c.getContext('2d'); cx.translate(0, -Y0); calque(cx, k, 1); return [c, a, b]; });
   const fin = document.createElement('canvas'); fin.width = OUT_W; fin.height = OUT_H; carteFin(fin.getContext('2d'), logo, tx.resume, 1);
-  const dessinerCalques = tm => { for (const [c, a, b] of prets) if (tm >= a && tm <= b) { x.globalAlpha = Math.max(0, Math.min(1, (tm - a) / 0.4, (b - tm) / 0.4)); x.drawImage(c, 0, Y0); x.globalAlpha = 1; } };
+  // 02/12 (Lenny : « il n'y a pas le logo Cabinet Bonvallet en haut ») : le logo reste en haut pendant toute la visite, comme sur le montage à la main
+  const haut = document.createElement('canvas'); haut.width = OUT_W; haut.height = 300;
+  { const hx = haut.getContext('2d'), lw = Math.round(OUT_W * 0.42), lh = Math.round(logo.naturalHeight * lw / logo.naturalWidth), lx = Math.round((OUT_W - lw) / 2);
+    hx.shadowColor = 'rgba(0,0,0,.55)'; hx.shadowBlur = 18; hx.drawImage(logo, lx, 70, lw, lh);
+    hx.font = '700 26px Montserrat'; hx.fillStyle = '#fff'; hx.textAlign = 'center'; hx.letterSpacing = '6px';
+    hx.fillText(fiche.mode === 'vente' ? 'À VENDRE' : 'À LOUER', OUT_W / 2, 70 + lh + 44); }
+  const dessinerCalques = tm => { x.drawImage(haut, 0, 0); for (const [c, a, b] of prets) if (tm >= a && tm <= b) { x.globalAlpha = Math.max(0, Math.min(1, (tm - a) / 0.4, (b - tm) / 0.4)); x.drawImage(c, 0, Y0); x.globalAlpha = 1; } };
   let decalage = 0;
   for (let i = 0; i < videos.length; i++) {
     const plan = plans[i], v = ouvrir(videos[i].blob, 'auto');
