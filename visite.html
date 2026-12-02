@@ -282,8 +282,10 @@ function calendrier(t, ls, titre, infos, pts, prix) {
   const finTitre = Math.min(3.6, t * 0.4), c = [[titre, 0.2, finTitre]];
   const l = ls.map(([a, b]) => [Math.max(a, finTitre + 0.5), Math.min(b, t)]).filter(([a, b]) => b - a >= 2.2);
   if (prix && t >= 8) {
-    const p = l.pop(); const [a, b] = p ? [p[0], t - p[1] < 2 ? t : Math.min(Math.max(p[1], p[0] + 3), t)] : [Math.max(t - 4, t * 0.6), t];
-    c.push([prix, a, b]);
+    // 02/12 (Lenny : « le prix du loyer, mets-le toujours à la fin ») : le prix occupe TOUJOURS les 4 dernières secondes, juste avant la carte de fin
+    const a = Math.max(t - 4, t * 0.6); c.push([prix, a, t]);
+    for (let k = l.length - 1; k >= 0; k--) { if (l[k][0] >= a - 0.5) l.splice(k, 1); else l[k][1] = Math.min(l[k][1], a - 0.5); }
+    for (let k = l.length - 1; k >= 0; k--) if (l[k][1] - l[k][0] < 2.2) l.splice(k, 1);   // un passage raccourci trop court ne porte plus de texte (comme visite.rs)
   }
   const tous = (infos ? [infos] : []).concat(pts);
   l.sort((x, y) => (y[1] - y[0]) - (x[1] - x[0])); l.length = Math.min(l.length, tous.length); l.sort((x, y) => x[0] - y[0]);
@@ -326,13 +328,15 @@ function calque(x, c, alpha) {
   }
   x.restore();
 }
-function carteFin(x, logo, resume, alpha) {
+function carteFin(x, logo, resume, alpha, prix) {
   const w = OUT_W, h = OUT_H, s = 1; x.save(); x.fillStyle = '#000'; x.fillRect(0, 0, w, h); x.globalAlpha = alpha; x.fillStyle = '#fff'; x.textBaseline = 'alphabetic';
   const cible = Math.floor(w * 0.72), ch = Math.floor(logo.naturalHeight * cible / logo.naturalWidth), x0 = Math.floor((w - cible) / 2), y0 = Math.floor(h * 0.36);
   x.drawImage(logo, x0, y0, cible, ch);
   const centre = (pol, t, e, y, txt) => ecrire(x, pol, t, e, (w - largeur(x, pol, t, e, txt)) / 2, y, txt);
   let y = y0 + ch + 110 * s;
   if (resume) { let ts = 30 * s; while (ts > 14 * s && largeur(x, POL, ts, 6 * s, resume) > w - 120 * s) ts *= 0.94; centre(POL, ts, 6 * s, y, resume); y += 100 * s; }
+  // 02/12 (Lenny : « le prix, mets-le toujours à la fin ») : le prix est AUSSI sur la carte de fin, donc toujours visible à la fin
+  if (prix) { centre(POL, 26 * s, 6 * s, y, prix.haut + (prix.bas ? ' · ' + prix.bas : '')); y += 120 * s; centre(POL_T, 104 * s, 2 * s, y, prix.grand); y += 130 * s; }
   centre(POL, 64 * s, 3 * s, y, '01 45 57 50 06');
   centre(POL, 26 * s, 6 * s, y + 60 * s, 'CABINET-BONVALLET.COM');
   x.restore();
@@ -365,8 +369,12 @@ async function rendre(videos, plans, fiche, av) {
   // chaque texte est dessiné UNE fois (comme les PNG de la version ordi), puis posé en fondu : dessiner l'ombre à chaque image
   // coûtait trop cher et WebKit figeait la lecture de la vidéo (essai du 02/12). Seul le bas de l'image porte du texte.
   const Y0 = Math.round(OUT_H * 0.4), toile = () => { const c = document.createElement('canvas'); c.width = OUT_W; c.height = OUT_H - Y0; return c; };
-  const prets = cal.map(([k, a, b]) => { const c = toile(), cx = c.getContext('2d'); cx.translate(0, -Y0); calque(cx, k, 1); return [c, a, b]; });
-  const fin = document.createElement('canvas'); fin.width = OUT_W; fin.height = OUT_H; carteFin(fin.getContext('2d'), logo, tx.resume, 1);
+  const prets = cal.filter(([k]) => k !== tx.prixC).map(([k, a, b]) => { const c = toile(), cx = c.getContext('2d'); cx.translate(0, -Y0); calque(cx, k, 1); return [c, a, b]; });
+  // 02/12 : le prix suit la FIN RÉELLE de la dernière vidéo (temps restant d'après la position dans la vidéo), pas l'horloge calculée :
+  // dans WebKit la lecture ne tient pas toujours la vitesse prévue et le prix calé sur l'horloge n'apparaissait jamais (essai du 02/12).
+  const prixC = tx.prixC && cal.some(([k]) => k === tx.prixC) ? (() => { const c = toile(), cx = c.getContext('2d'); cx.translate(0, -Y0); calque(cx, tx.prixC, 1); return c; })() : null;
+  const dessinerPrix = restant => { if (!prixC || restant > 4) return; x.globalAlpha = Math.max(0, Math.min(1, (4 - restant) / 0.4)); x.drawImage(prixC, 0, Y0); x.globalAlpha = 1; };
+  const fin = document.createElement('canvas'); fin.width = OUT_W; fin.height = OUT_H; carteFin(fin.getContext('2d'), logo, tx.resume, 1, tx.prixC);
   // 02/12 (Lenny : « il n'y a pas le logo Cabinet Bonvallet en haut ») : le logo reste en haut pendant toute la visite, comme sur le montage à la main
   const haut = document.createElement('canvas'); haut.width = OUT_W; haut.height = 300;
   { const hx = haut.getContext('2d'), lw = Math.round(OUT_W * 0.42), lh = Math.round(logo.naturalHeight * lw / logo.naturalWidth), lx = Math.round((OUT_W - lw) / 2);
@@ -396,7 +404,7 @@ async function rendre(videos, plans, fiche, av) {
         const ct = md && md.mediaTime != null ? md.mediaTime : v.currentTime;
         while (seg < plan.length - 1 && ct >= plan[seg][1]) { seg++; v.playbackRate = plan[seg][2]; (window.__mesures.changements = window.__mesures.changements || []).push([Math.round(performance.now()), +ct.toFixed(2), plan[seg][2]]); }
         const tm = decalage + cumul[seg] + Math.max(0, ct - plan[seg][0]) / plan[seg][2];
-        image(v, x, petit); dessinerCalques(tm); av(Math.min(1, tm / total));
+        image(v, x, petit); dessinerCalques(tm); if (i === videos.length - 1) dessinerPrix(plan.slice(seg).reduce((r, [a, b, vit], j) => r + (b - (j === 0 ? Math.max(a, ct) : a)) / vit, 0)); av(Math.min(1, tm / total));
         if (v.ended || ct >= finPlan - 0.02) return finir();
         suivant();
       };
