@@ -118,6 +118,7 @@ button{font:inherit;border:0;cursor:pointer}
   <p class="note" id="nPhotos" style="text-align:center">Puis touche « Enregistrer la vidéo » : elle arrive dans Photos.</p>
   <a id="lien" hidden></a>
   <button class="bouton" id="bOrdi" type="button">Envoyer sur un ordi</button>
+  <button class="bouton" id="bCorriger" type="button">Corriger la fiche et remonter</button>
   <div class="note" id="nOrdi" hidden>Enregistre d'abord la vidéo sur le téléphone. Ensuite, si l'ordi a Pyli : ouvre l'appli Pyli sur ce téléphone (même Wi-Fi que l'ordi), touche « Photos », choisis la vidéo et glisse-la vers le haut. Sans Pyli : AirDrop ou un câble.</div>
   <h2>Annonce (brouillon)</h2>
   <textarea id="annonce" rows="10" readonly></textarea>
@@ -164,7 +165,8 @@ $('bCommencer').onclick = () => {
   if (!$('fTitre').value.trim()) { $('message').textContent = 'Donne un titre au bien.'; $('fTitre').focus(); return; }
   // 03/12 (contre-vérification) : sans prix, la vidéo sortait sans prix ; Lenny veut le prix toujours à la fin
   if (!$('fPrix').value.trim()) { $('message').textContent = ($('fMode').value === 'vente' ? 'Indique le prix.' : 'Indique le loyer.'); $('fPrix').focus(); return; }
-  $('message').textContent = ''; garderFiche(); etat.etape = 'visite'; garder(); ouvrirVisite();
+  $('message').textContent = ''; garderFiche(); etat.etape = 'visite'; const corr = etat.correction; delete etat.correction; garder();
+  ouvrirVisite().then(() => { if (corr) $('vMessage').textContent = 'Fiche corrigée. Touche « Terminer » pour remonter la vidéo avec les mêmes vidéos.'; });
 };
 $('bFiche').onclick = () => { etat.etape = 'fiche'; garder(); $('bCommencer').textContent = 'Revenir à la visite'; montrer('eFiche'); };
 
@@ -205,10 +207,27 @@ function ouvrir(blob, preload) { const v = document.createElement('video'); v.mu
 function lacher(v) { const u = v.src; v.onerror = null; v.removeAttribute('src'); v.load(); URL.revokeObjectURL(u); }
 function attendre(v, ev, ms) { return new Promise((ok, ko) => { const t = setTimeout(() => ko(new Error('vidéo illisible')), ms || 60000);
   v.addEventListener(ev, () => { clearTimeout(t); ok(); }, { once: true }); v.addEventListener('error', () => { clearTimeout(t); ko(new Error('vidéo illisible')); }, { once: true }); }); }
+// 03/12 (Lenny sur son iPhone : « vidéo illisible ») : iOS ignore preload et peut ne jamais envoyer loadeddata tant que la vidéo
+// n'est pas lancée. On attend la PREMIÈRE de loadeddata/canplay, on relance le chargement, puis une lecture muette arrêtée aussitôt.
+// Le message dit maintenant la vraie cause (code d'erreur ou délai), pour savoir quoi corriger.
+function pret(v, ms) {
+  return new Promise((ok, ko) => {
+    let fini = false, amorce = Promise.resolve();
+    // on ne rend la main qu'après la fin de la lecture d'amorce : sa pause ne doit jamais tomber sur la vraie lecture du montage
+    const fin = e => { if (fini) return; fini = true; clearTimeout(t); clearInterval(i); amorce.then(() => e ? ko(e) : ok()); };
+    const t = setTimeout(() => fin(new Error(`vidéo illisible : le téléphone ne l'a pas ouverte en ${Math.round((ms || 60000) / 1000)} s (état ${v.readyState})`)), ms || 60000);
+    const i = setInterval(() => { if (v.readyState >= 2) fin(); }, 250);
+    if (v.readyState >= 2) return fin();
+    v.addEventListener('loadeddata', () => fin(), { once: true }); v.addEventListener('canplay', () => fin(), { once: true });
+    v.addEventListener('error', () => fin(new Error('vidéo illisible : format refusé par le téléphone (code ' + (v.error ? v.error.code : '?') + ')')), { once: true });
+    v.addEventListener('loadedmetadata', () => { if (v.readyState < 2 && !fini) { const p = v.play(); if (p) amorce = p.then(() => v.pause(), () => {}); } }, { once: true });
+    try { v.load(); } catch (e) {}
+  });
+}
 async function chercher(v, t) { const p = attendre(v, 'seeked'); v.currentTime = t; await p; }
 async function lireMeta(f) {
   const v = ouvrir(f, 'auto');
-  try { await attendre(v, 'loadeddata'); if (!isFinite(v.duration) || !v.videoWidth) throw new Error('vidéo illisible');
+  try { await pret(v); if (!isFinite(v.duration) || !v.videoWidth) throw new Error('vidéo illisible');
     await chercher(v, Math.min(1, v.duration / 3));
     const c = document.createElement('canvas'); c.width = 108; c.height = 192; const x = c.getContext('2d');
     const k = Math.max(c.width / v.videoWidth, c.height / v.videoHeight); x.drawImage(v, (c.width - v.videoWidth * k) / 2, (c.height - v.videoHeight * k) / 2, v.videoWidth * k, v.videoHeight * k);
@@ -228,7 +247,7 @@ function avance(texte, p) { $('tEtape').textContent = `${texte} ${Math.floor(p *
 async function analyser(blob, av) {
   const v = ouvrir(blob, 'auto'), W = 216, H = 384, FPS = 15;
   try {
-    await attendre(v, 'loadeddata');
+    await pret(v);
     const n = Math.round(v.duration * FPS);   // nombre d'images que donne le filtre fps de ffmpeg
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high';
@@ -388,7 +407,7 @@ async function rendre(videos, plans, fiche, av) {
   let decalage = 0;
   for (let i = 0; i < videos.length; i++) {
     const plan = plans[i], v = ouvrir(videos[i].blob, 'auto');
-    await attendre(v, 'loadeddata'); await chercher(v, plan[0][0]);
+    await pret(v); await chercher(v, plan[0][0]);
     image(v, x, petit); dessinerCalques(decalage);
     if (i === 0) rec.start(1000); else rec.resume();
     await new Promise((ok, ko) => {
@@ -464,6 +483,8 @@ $('bEnregistrer').onclick = async () => {
   }
   $('lien').click();   // sinon : téléchargement simple
 };
+// 03/12 (Lenny : « ajoute la correction de la fiche ») : retour à la fiche sans perdre les vidéos filmées, puis nouveau montage
+$('bCorriger').onclick = () => { etat.etape = 'fiche'; etat.correction = true; garder(); $('bCommencer').textContent = 'Valider la fiche'; montrer('eFiche'); };
 $('bOrdi').onclick = () => { $('nOrdi').hidden = !$('nOrdi').hidden; };
 $('bCopier').onclick = async () => { const t = $('annonce'); try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand('copy'); } $('bCopier').textContent = 'Annonce copiée ✓'; setTimeout(() => { $('bCopier').textContent = "Copier l'annonce"; }, 2000); };
 $('bNouvelle').onclick = async () => {
