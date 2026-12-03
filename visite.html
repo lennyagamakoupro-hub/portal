@@ -162,6 +162,8 @@ function garderFiche() { etat.fiche = lireFiche(); garder(); }
 for (const k in CHAMPS) $(CHAMPS[k]).addEventListener('input', garderFiche);
 $('bCommencer').onclick = () => {
   if (!$('fTitre').value.trim()) { $('message').textContent = 'Donne un titre au bien.'; $('fTitre').focus(); return; }
+  // 03/12 (contre-vérification) : sans prix, la vidéo sortait sans prix ; Lenny veut le prix toujours à la fin
+  if (!$('fPrix').value.trim()) { $('message').textContent = ($('fMode').value === 'vente' ? 'Indique le prix.' : 'Indique le loyer.'); $('fPrix').focus(); return; }
   $('message').textContent = ''; garderFiche(); etat.etape = 'visite'; garder(); ouvrirVisite();
 };
 $('bFiche').onclick = () => { etat.etape = 'fiche'; garder(); $('bCommencer').textContent = 'Revenir à la visite'; montrer('eFiche'); };
@@ -267,10 +269,11 @@ function textes(f) {
   const ligne = [piecesT, etageTexte(etage)].filter(Boolean);
   const infos = (surf || ligne.length) ? { haut: '', grand: surf ? maj(sansM2(surf)) + ' M²' : '', bas: maj(ligne.join(' · ')) } : null;
   const pts = points(f).map(p => ({ etiquette: maj(p) }));
-  const cc = prix.toUpperCase().includes('CC') || prix.toLowerCase().includes('charges comprises');
-  let montant = prix.split(/\s+/).filter(m => m && m.toUpperCase() !== 'CC' && m.toUpperCase() !== 'HC').join(' ');
+  // 03/12 : « HC » et « hors charges » s'affichent aussi, et la mention ne reste plus dans le montant (elle était écrite deux fois)
+  const cc = /\bCC\b/i.test(prix) || /charges\s+comprises/i.test(prix), hc = !cc && (/\bHC\b/i.test(prix) || /hors\s+charges/i.test(prix));
+  let montant = prix.replace(/charges\s+comprises|hors\s+charges/ig, ' ').split(/\s+/).filter(m => m && m.toUpperCase() !== 'CC' && m.toUpperCase() !== 'HC').join(' ');
   if (montant && !montant.includes('€')) montant += ' €';
-  const prixC = prix ? { haut: vente ? 'PRIX' : 'LOYER', grand: maj(montant), bas: cc ? 'CHARGES COMPRISES' : '' } : null;
+  const prixC = prix ? { haut: vente ? 'PRIX' : 'LOYER', grand: maj(montant), bas: cc ? 'CHARGES COMPRISES' : hc ? 'HORS CHARGES' : '' } : null;
   const resume = maj([surf ? sansM2(surf) + ' m²' : '', ligne.join(' · ')].filter(Boolean).join(' · '));
   return { titreC, infos, pts, prixC, resume };
 }
@@ -281,7 +284,7 @@ const dureeFinale = plans => plans.flat().reduce((s, [a, b, v]) => s + (b - a) /
 function calendrier(t, ls, titre, infos, pts, prix) {
   const finTitre = Math.min(3.6, t * 0.4), c = [[titre, 0.2, finTitre]];
   const l = ls.map(([a, b]) => [Math.max(a, finTitre + 0.5), Math.min(b, t)]).filter(([a, b]) => b - a >= 2.2);
-  if (prix && t >= 8) {
+  if (prix) {   // 03/12 : plus de seuil de 8 s, une visite courte avait le prix seulement sur la carte de fin
     // 02/12 (Lenny : « le prix du loyer, mets-le toujours à la fin ») : le prix occupe TOUJOURS les 4 dernières secondes, juste avant la carte de fin
     const a = Math.max(t - 4, t * 0.6); c.push([prix, a, t]);
     for (let k = l.length - 1; k >= 0; k--) { if (l[k][0] >= a - 0.5) l.splice(k, 1); else l[k][1] = Math.min(l[k][1], a - 0.5); }
@@ -336,7 +339,7 @@ function carteFin(x, logo, resume, alpha, prix) {
   let y = y0 + ch + 110 * s;
   if (resume) { let ts = 30 * s; while (ts > 14 * s && largeur(x, POL, ts, 6 * s, resume) > w - 120 * s) ts *= 0.94; centre(POL, ts, 6 * s, y, resume); y += 100 * s; }
   // 02/12 (Lenny : « le prix, mets-le toujours à la fin ») : le prix est AUSSI sur la carte de fin, donc toujours visible à la fin
-  if (prix) { centre(POL, 26 * s, 6 * s, y, prix.haut + (prix.bas ? ' · ' + prix.bas : '')); y += 120 * s; centre(POL_T, 104 * s, 2 * s, y, prix.grand); y += 130 * s; }
+  if (prix) { centre(POL, 26 * s, 6 * s, y, prix.haut + (prix.bas ? ' · ' + prix.bas : '')); y += 120 * s; let tp = 104 * s; while (tp > 40 * s && largeur(x, POL_T, tp, 2 * s, prix.grand) > w - 120 * s) tp *= 0.94; centre(POL_T, tp, 2 * s, y, prix.grand); y += 130 * s; }
   centre(POL, 64 * s, 3 * s, y, '01 45 57 50 06');
   centre(POL, 26 * s, 6 * s, y + 60 * s, 'CABINET-BONVALLET.COM');
   x.restore();
@@ -404,7 +407,7 @@ async function rendre(videos, plans, fiche, av) {
         const ct = md && md.mediaTime != null ? md.mediaTime : v.currentTime;
         while (seg < plan.length - 1 && ct >= plan[seg][1]) { seg++; v.playbackRate = plan[seg][2]; (window.__mesures.changements = window.__mesures.changements || []).push([Math.round(performance.now()), +ct.toFixed(2), plan[seg][2]]); }
         const tm = decalage + cumul[seg] + Math.max(0, ct - plan[seg][0]) / plan[seg][2];
-        image(v, x, petit); dessinerCalques(tm); if (i === videos.length - 1) dessinerPrix(plan.slice(seg).reduce((r, [a, b, vit], j) => r + (b - (j === 0 ? Math.max(a, ct) : a)) / vit, 0)); av(Math.min(1, tm / total));
+        image(v, x, petit); dessinerCalques(tm); dessinerPrix(T - tm);   // 03/12 : temps restant sur le montage ENTIER (tm suit la position dans la vidéo, pas l'horloge), plus seulement la dernière vidéo av(Math.min(1, tm / total));
         if (v.ended || ct >= finPlan - 0.02) return finir();
         suivant();
       };
