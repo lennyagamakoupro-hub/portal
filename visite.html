@@ -48,6 +48,11 @@ button{font:inherit;border:0;cursor:pointer}
 #liste .nom{flex:1;min-width:0}
 #liste .nom b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #liste .nom span{color:var(--doux);font-size:14px}
+#cListe{list-style:none;margin:0;padding:0}
+#cListe li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--trait)}
+#cListe img{width:54px;height:96px;object-fit:cover;border-radius:8px;background:#222;flex:none}
+#cListe .nom{flex:1;min-width:0}#cListe .nom b{display:block;font-weight:600}#cListe .nom span{color:var(--doux);font-size:14px}
+#cListe li.garde img{opacity:1}#cListe li:not(.garde) img{opacity:.45}#cListe li:not(.garde) .nom b{text-decoration:line-through;color:var(--doux)}
 #liste .retirer{background:none;color:var(--doux);font-size:26px;width:44px;height:44px}
 .barre{height:8px;border-radius:4px;background:#1c1c1e;overflow:hidden;margin:10px 0}
 .barre i{display:block;height:100%;width:0;background:#fff;transition:width .3s}
@@ -100,6 +105,14 @@ button{font:inherit;border:0;cursor:pointer}
    <p style="text-align:center;font-size:14px;margin-top:10px">Le montage se fait sur le téléphone. Garde Pyli ouvert pendant ce temps.</p></div>
  </section>
 
+ <section id="eCoupes" aria-label="Coupes">
+  <small class="sur">AVANT LE MONTAGE</small>
+  <h1>Les passages coupés</h1>
+  <p id="cResume"></p>
+  <ul id="cListe"></ul>
+  <div class="bas"><button class="bouton principal" id="bMonter" type="button">Monter la vidéo</button></div>
+ </section>
+
  <section id="eTravail" aria-label="Montage">
   <small class="sur">MONTAGE</small>
   <h1>Montage de la vidéo</h1>
@@ -114,6 +127,7 @@ button{font:inherit;border:0;cursor:pointer}
   <h1>Vidéo prête</h1>
   <video id="resultat" controls playsinline muted></video>
   <p id="pInfo" style="text-align:center"></p>
+  <p class="note" id="nSon" style="text-align:center;margin-top:-6px">Vidéo sans son.</p>
   <button class="bouton principal" id="bEnregistrer" type="button">Mettre dans Photos</button>
   <p class="note" id="nPhotos" style="text-align:center">Puis touche « Enregistrer la vidéo » : elle arrive dans Photos.</p>
   <a id="lien" hidden></a>
@@ -130,10 +144,14 @@ button{font:inherit;border:0;cursor:pointer}
 <div id="chargement" role="status" aria-live="polite"><div class="roue"></div><b id="cTitre">Préparation de la vidéo…</b><p id="cTexte">L'iPhone prépare la vidéo. Ça peut prendre un moment pour une longue vidéo.</p><button class="mini" id="cAnnuler" type="button" hidden>Fermer</button></div>
 
 <script src="visite/calcul.js"></script>
+<script src="visite/mp4box.all.min.js"></script>
+<script src="visite/mp4-muxer.js"></script>
+<script>/* 03/12 (contre-vérification 2) : mp4box écrit des « [BoxParser] » en erreur sur les boîtes Apple qu'il ignore ; la vidéo se lit quand même */
+if (window.Log) for (const k of ['debug', 'info', 'warn', 'error', 'log']) if (typeof Log[k] === 'function') Log[k] = () => {};</script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const CLE = 'pyliVisite', FIN = 3.0, OUT_W = 1080, OUT_H = 1920;
+const CLE = 'pyliVisite', FIN = 3.0, OUT_W = 1080, OUT_H = 1920, K = 2;   // 03/12 (l'utilisateur : « passer la vidéo en 4K ») : mise en page en 1080×1920, pixels ×K → 2160×3840
 const CHAMPS = { titre: 'fTitre', mode: 'fMode', type: 'fType', surface: 'fSurface', pieces: 'fPieces', etage: 'fEtage', prix: 'fPrix', points: 'fPoints' };
 window.__mesures = {};
 
@@ -163,7 +181,7 @@ function garderFiche() { etat.fiche = lireFiche(); garder(); }
 for (const k in CHAMPS) $(CHAMPS[k]).addEventListener('input', garderFiche);
 $('bCommencer').onclick = () => {
   if (!$('fTitre').value.trim()) { $('message').textContent = 'Donne un titre au bien.'; $('fTitre').focus(); return; }
-  // 03/12 (contre-vérification) : sans prix, la vidéo sortait sans prix ; Lenny veut le prix toujours à la fin
+  // 03/12 (contre-vérification) : sans prix, la vidéo sortait sans prix ; l'utilisateur veut le prix toujours à la fin
   if (!$('fPrix').value.trim()) { $('message').textContent = ($('fMode').value === 'vente' ? 'Indique le prix.' : 'Indique le loyer.'); $('fPrix').focus(); return; }
   $('message').textContent = ''; garderFiche(); etat.etape = 'visite'; const corr = etat.correction; delete etat.correction; garder();
   ouvrirVisite().then(() => { if (corr) $('vMessage').textContent = 'Fiche corrigée. Touche « Terminer » pour remonter la vidéo avec les mêmes vidéos.'; });
@@ -207,7 +225,7 @@ function ouvrir(blob, preload) { const v = document.createElement('video'); v.mu
 function lacher(v) { const u = v.src; v.onerror = null; v.removeAttribute('src'); v.load(); URL.revokeObjectURL(u); }
 function attendre(v, ev, ms) { return new Promise((ok, ko) => { const t = setTimeout(() => ko(new Error('vidéo illisible')), ms || 60000);
   v.addEventListener(ev, () => { clearTimeout(t); ok(); }, { once: true }); v.addEventListener('error', () => { clearTimeout(t); ko(new Error('vidéo illisible')); }, { once: true }); }); }
-// 03/12 (Lenny sur son iPhone : « vidéo illisible ») : iOS ignore preload et peut ne jamais envoyer loadeddata tant que la vidéo
+// 03/12 (l'utilisateur sur son iPhone : « vidéo illisible ») : iOS ignore preload et peut ne jamais envoyer loadeddata tant que la vidéo
 // n'est pas lancée. On attend la PREMIÈRE de loadeddata/canplay, on relance le chargement, puis une lecture muette arrêtée aussitôt.
 // Le message dit maintenant la vraie cause (code d'erreur ou délai), pour savoir quoi corriger.
 function pret(v, ms) {
@@ -253,23 +271,26 @@ async function analyser(blob, av) {
     const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high';
     const nb = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1));
     const ouvriers = Array.from({ length: nb }, () => new Worker('visite/calcul.js'));
-    const res = new Array(Math.max(0, n - 2)); let fait = 0, envoye = 0, attente = null;
-    const finis = new Promise((ok, ko) => { ouvriers.forEach(o => { o.onmessage = e => { res[e.data.i] = e.data.r; fait++; av(fait / res.length); if (attente) { const a = attente; attente = null; a(); } if (fait === res.length && envoye === res.length) ok(); }; o.onerror = e => ko(new Error('calcul : ' + e.message)); }); });
-    const gris = [];
+    const res = new Array(Math.max(0, n - 2)), voisins = new Array(n).fill(null); let fait = 0, envoye = 0, attente = null;
+    const finis = new Promise((ok, ko) => { ouvriers.forEach(o => { o.onmessage = e => { res[e.data.i] = e.data.r; if (e.data.v) voisins[e.data.i + 2] = e.data.v; fait++; av(fait / res.length); if (attente) { const a = attente; attente = null; a(); } if (fait === res.length && envoye === res.length) ok(); }; o.onerror = e => ko(new Error('calcul : ' + e.message)); }); });
+    const gris = [], secondes = [], vignettes = []; let paquet = [];
+    const vg = document.createElement('canvas'); vg.width = 72; vg.height = 128;
     for (let k = 0; k < n; k++) {
       // ffmpeg (fps=15) garde la dernière image AVANT le milieu du pas, (k + 0,5)/15 : vérifié image par image sur le 41 m² (02/12)
       await chercher(v, Math.max(0, Math.min((k + 0.5) / FPS - 0.002, v.duration - 0.001)));
       x.drawImage(v, 0, 0, W, H);
       const d = x.getImageData(0, 0, W, H).data, y = new Uint8Array(W * H);
+      paquet.push(empreinteImage(d)); if (paquet.length === FPS || k === n - 1) { secondes.push(empreinteSeconde(paquet)); paquet = []; }
+      if (k % FPS === 7 || (k === n - 1 && !vignettes[Math.floor(k / FPS)])) { vg.getContext('2d').drawImage(c, 0, 0, 72, 128); vignettes[Math.floor(k / FPS)] = vg.toDataURL('image/jpeg', 0.6); }
       // le gris de ffmpeg (format=gray) = la luminance BT.709 en pleine plage
       for (let p = 0, q = 0; q < y.length; p += 4, q++) y[q] = Math.round(0.2126 * d[p] + 0.7152 * d[p + 1] + 0.0722 * d[p + 2]);
       gris[k] = y;
-      if (k >= 2) { const a = gris[k - 2]; gris[k - 2] = null; ouvriers[envoye % nb].postMessage({ i: k - 2, a: a.buffer, b: y.slice().buffer }, [a.buffer]); envoye++;
+      if (k >= 2) { const a = gris[k - 2]; gris[k - 2] = null; ouvriers[envoye % nb].postMessage({ i: k - 2, a: a.buffer, m: gris[k - 1].slice().buffer, b: y.slice().buffer }, [a.buffer]); envoye++;
         if (envoye - fait > nb * 3) await new Promise(o => { attente = o; }); }
     }
     if (res.length) await finis;
     ouvriers.forEach(o => o.terminate());
-    return { n, plan: morceaux(decider(res), n) };
+    return { n, plan: morceaux(decider(res), n), stab: stabilite(voisins, n), secondes, vignettes };
   } finally { lacher(v); }
 }
 
@@ -279,6 +300,17 @@ function points(f) { const brut = Array.isArray(f.points) ? f.points : String(f.
   return brut.map(p => [...String(p).trim().replace(/^[-•*]+/, '').trim()].slice(0, 60).join('')).filter(p => p).slice(0, 8); }
 const sansM2 = s => s.replace(/[mM² ]+$/, '');
 function etageTexte(e) { e = e.trim(); if (!e) return ''; if (e === '0' || e === 'RDC' || e === 'rdc') return 'Rez-de-chaussée'; if (e === '1') return '1er étage'; if (/^[0-9]+$/.test(e)) return e + 'e étage'; return e; }
+// 03/12 (contre-vérification 2) : « 495000 euros », « 495 000 EUR », « 495000€ » → « 495 000 € » ; la mention des charges est rendue à part
+function prixMisEnForme(prix) {
+  const cc = /\bCC\b/i.test(prix) || /charges\s+comprises/i.test(prix), hc = !cc && (/\bHC\b/i.test(prix) || /hors\s+charges/i.test(prix));
+  let m = prix.replace(/charges\s+comprises|hors\s+charges/ig, ' ').replace(/(?<=\d|\s|^)(euros?|eur)\b/ig, '€')
+    .split(/\s+/).filter(x => x && !/^(CC|HC)$/i.test(x)).join(' ');
+  m = m.replace(/(\d)[\s\u00a0\u202f.]+(?=\d{3}(?!\d))/g, '$1');   // « 495 000 » ou « 495.000 » : un seul nombre
+  m = m.replace(/\d+(?:[.,]\d+)?/g, n => { const [e, d] = n.split(/(?=[.,])/); return e.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (d || ''); })
+    .replace(/€(\s*€)+/g, '€').replace(/(\d)\s*€/, '$1 €');
+  if (m && !m.includes('€')) m += ' €';
+  return { montant: m, cc, hc };
+}
 function textes(f) {
   const maj = s => s.toUpperCase();
   const titre = champ(f, 'titre', 80), typ = champ(f, 'type', 40), surf = champ(f, 'surface', 12), pieces = champ(f, 'pieces', 12), etage = champ(f, 'etage', 12), prix = champ(f, 'prix', 40);
@@ -289,9 +321,7 @@ function textes(f) {
   const infos = (surf || ligne.length) ? { haut: '', grand: surf ? maj(sansM2(surf)) + ' M²' : '', bas: maj(ligne.join(' · ')) } : null;
   const pts = points(f).map(p => ({ etiquette: maj(p) }));
   // 03/12 : « HC » et « hors charges » s'affichent aussi, et la mention ne reste plus dans le montant (elle était écrite deux fois)
-  const cc = /\bCC\b/i.test(prix) || /charges\s+comprises/i.test(prix), hc = !cc && (/\bHC\b/i.test(prix) || /hors\s+charges/i.test(prix));
-  let montant = prix.replace(/charges\s+comprises|hors\s+charges/ig, ' ').split(/\s+/).filter(m => m && m.toUpperCase() !== 'CC' && m.toUpperCase() !== 'HC').join(' ');
-  if (montant && !montant.includes('€')) montant += ' €';
+  const { montant, cc, hc } = prixMisEnForme(prix);
   const prixC = prix ? { haut: vente ? 'PRIX' : 'LOYER', grand: maj(montant), bas: cc ? 'CHARGES COMPRISES' : hc ? 'HORS CHARGES' : '' } : null;
   const resume = maj([surf ? sansM2(surf) + ' m²' : '', ligne.join(' · ')].filter(Boolean).join(' · '));
   return { titreC, infos, pts, prixC, resume };
@@ -304,14 +334,17 @@ function calendrier(t, ls, titre, infos, pts, prix) {
   const finTitre = Math.min(3.6, t * 0.4), c = [[titre, 0.2, finTitre]];
   const l = ls.map(([a, b]) => [Math.max(a, finTitre + 0.5), Math.min(b, t)]).filter(([a, b]) => b - a >= 2.2);
   if (prix) {   // 03/12 : plus de seuil de 8 s, une visite courte avait le prix seulement sur la carte de fin
-    // 02/12 (Lenny : « le prix du loyer, mets-le toujours à la fin ») : le prix occupe TOUJOURS les 4 dernières secondes, juste avant la carte de fin
+    // 02/12 (l'utilisateur : « le prix du loyer, mets-le toujours à la fin ») : le prix occupe TOUJOURS les 4 dernières secondes, juste avant la carte de fin
     const a = Math.max(t - 4, t * 0.6); c.push([prix, a, t]);
     for (let k = l.length - 1; k >= 0; k--) { if (l[k][0] >= a - 0.5) l.splice(k, 1); else l[k][1] = Math.min(l[k][1], a - 0.5); }
     for (let k = l.length - 1; k >= 0; k--) if (l[k][1] - l[k][0] < 2.2) l.splice(k, 1);   // un passage raccourci trop court ne porte plus de texte (comme visite.rs)
   }
-  const tous = (infos ? [infos] : []).concat(pts);
-  l.sort((x, y) => (y[1] - y[0]) - (x[1] - x[0])); l.length = Math.min(l.length, tous.length); l.sort((x, y) => x[0] - y[0]);
-  for (let k = 0; k < Math.min(tous.length, l.length); k++) { const [a, b] = l[k], d = Math.min(b - a, 3.2), debut = a + (b - a - d) / 2; c.push([tous[k], debut, debut + d]); }
+  // 03/12 (programme, étape 4) : les textes se répartissent à intervalles égaux sur TOUTE la visite, entre le titre et le prix
+  // (avant, ils allaient sur les plus longs passages lents et pouvaient tous tomber au début). Un texte dure 3,2 s, 2,2 s au moins.
+  const tous = (infos ? [infos] : []).concat(pts), A = finTitre + 0.5, B = (prix ? Math.max(t - 4, t * 0.6) : t) - 0.5;
+  let nb = tous.length; while (nb > 0 && (B - A) / nb < 2.2 + 0.6) nb--;
+  for (let k = 0; k < nb; k++) { const pas = (B - A) / nb, d = Math.min(3.2, pas - 0.6), debut = A + k * pas + (pas - d) / 2; c.push([tous[k], debut, debut + d]); }
+  void l;
   c.sort((x, y) => x[1] - y[1]);
   return c.map(([k, a, b]) => [k, Math.round(a * 100) / 100, Math.round(b * 100) / 100]);
 }
@@ -323,7 +356,7 @@ function annonce(f) {
   if (pieces) l1 += `, ${pieces} pièce${pieces === '1' ? '' : 's'}`;
   if (etage === '0' || etage === 'RDC' || etage === 'rdc') l1 += ', en rez-de-chaussée'; else if (etage === '1') l1 += ', au 1er étage'; else if (/^[0-9]+$/.test(etage)) l1 += `, au ${etage}e étage`; else if (etage) l1 += ', ' + etage;
   o += l1 + '.\n';
-  if (prix) o += `${vente ? 'Prix' : 'Loyer'} : ${prix}.\n`;
+  if (prix) { const { montant, cc, hc } = prixMisEnForme(prix); o += `${vente ? 'Prix' : 'Loyer'} : ${montant}${cc ? ' charges comprises' : hc ? ' hors charges' : ''}.\n`; }
   const pts = points(f); if (pts.length) { o += '\nLes points forts :\n'; for (const p of pts) o += `- ${p}\n`; }
   return o + '\nLa visite en vidéo accompagne cette annonce.\nRenseignements et visites : Cabinet Bonvallet, 01 45 57 50 06, cabinet-bonvallet.com\n\n(Brouillon écrit automatiquement d\'après la fiche de visite : à relire avant de publier.)\n';
 }
@@ -338,8 +371,8 @@ function calque(x, c, alpha) {
   const g = x.createLinearGradient(0, h * 0.45, 0, h); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.6)'); x.fillStyle = g; x.fillRect(0, h * 0.45, w, h * 0.55);
   x.fillStyle = '#fff'; x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 24; x.shadowOffsetY = 4; x.textBaseline = 'alphabetic';
   if (c.etiquette != null) {
-    let tt = 40 * s; while (tt > 18 * s && largeur(x, POL, tt, 10 * s, c.etiquette) > dispo - 114 * s) tt *= 0.94;
-    x.fillRect(gauche, basPage - tt * 0.36, 90 * s, 4 * s);
+    let tt = 64 * s; while (tt > 18 * s && largeur(x, POL, tt, 10 * s, c.etiquette) > dispo - 114 * s) tt *= 0.94;   // 03/12 : 40 → 64, l'utilisateur les trouvait trop petits
+    x.fillRect(gauche, basPage - tt * 0.36, 90 * s, 5 * s);
     ecrire(x, POL, tt, 10 * s, gauche + 114 * s, basPage, c.etiquette);
   } else {
     const pt = 34 * s, pe = 12 * s; let gt = 190 * s, y = basPage;
@@ -357,53 +390,344 @@ function carteFin(x, logo, resume, alpha, prix) {
   const centre = (pol, t, e, y, txt) => ecrire(x, pol, t, e, (w - largeur(x, pol, t, e, txt)) / 2, y, txt);
   let y = y0 + ch + 110 * s;
   if (resume) { let ts = 30 * s; while (ts > 14 * s && largeur(x, POL, ts, 6 * s, resume) > w - 120 * s) ts *= 0.94; centre(POL, ts, 6 * s, y, resume); y += 100 * s; }
-  // 02/12 (Lenny : « le prix, mets-le toujours à la fin ») : le prix est AUSSI sur la carte de fin, donc toujours visible à la fin
+  // 02/12 (l'utilisateur : « le prix, mets-le toujours à la fin ») : le prix est AUSSI sur la carte de fin, donc toujours visible à la fin
   if (prix) { centre(POL, 26 * s, 6 * s, y, prix.haut + (prix.bas ? ' · ' + prix.bas : '')); y += 120 * s; let tp = 104 * s; while (tp > 40 * s && largeur(x, POL_T, tp, 2 * s, prix.grand) > w - 120 * s) tp *= 0.94; centre(POL_T, tp, 2 * s, y, prix.grand); y += 130 * s; }
   centre(POL, 64 * s, 3 * s, y, '01 45 57 50 06');
   centre(POL, 26 * s, 6 * s, y + 60 * s, 'CABINET-BONVALLET.COM');
   x.restore();
 }
-function image(v, x, petit) {
-  const w = OUT_W, h = OUT_H, vw = v.videoWidth, vh = v.videoHeight;
-  if (Math.abs(vw / vh - w / h) < 0.01) return x.drawImage(v, 0, 0, w, h);
+// src : une <video> ou une VideoFrame ; vw × vh : sa taille À L'ÉCRAN ; rot : rotation (radians) de la piste, que VideoDecoder n'applique pas
+function poser(c, src, rot, dx, dy, dw, dh) {
+  if (!rot) return c.drawImage(src, dx, dy, dw, dh);
+  const q = Math.abs(Math.sin(rot)) > 0.5; c.save(); c.translate(dx + dw / 2, dy + dh / 2); c.rotate(rot);
+  if (q) c.drawImage(src, -dh / 2, -dw / 2, dh, dw); else c.drawImage(src, -dw / 2, -dh / 2, dw, dh); c.restore();
+}
+// ---------- stabilisation « façon gimbal » (03/12, comme ~/Bonvallet/video-visite-41m2/stabiliser.py) ----------
+// L'analyse mesure le mouvement entre deux images VOISINES à 15 i/s (calcul.js, recherche ±8 px), en pixels 216×384.
+// On en tire la trajectoire de la caméra, on la lisse sur ±0,8 s (droite ajustée en cloche), l'écart est borné en douceur par la marge du zoom,
+// et on ne corrige que l'écart : la marche et les vrais panoramiques restent, la secousse part.
+// Un zoom fixe ZOOM cache les bords : aucun pixel inventé. ponytail: translation seule (pas de rotation), le script ordi corrigeait ±0,02 rad.
+const ZOOM = 1.10, MARGE_STAB = (ZOOM - 1) / 2 * 0.85;   // marge utilisable, en fraction de l'image
+function trajectoire(v, n) {   // position cumulée (fraction de l'image) ; v[k] = mouvement de l'image k-1 à k (pixels 216×384), null si inconnu
+  const tx = new Float64Array(n), ty = new Float64Array(n);
+  for (let k = 1; k < n; k++) { const r = v[k] || [0, 0]; tx[k] = tx[k - 1] + r[0] / 216; ty[k] = ty[k - 1] + r[1] / 384; }
+  return [tx, ty];
+}
+function cheminLisse(t, marge, demi) {   // droite ajustée en cloche sur ±demi images (suit un panoramique régulier sans retard) ;
+  const n = t.length, p = new Float64Array(n), poids = [];   // l'écart à la vraie trajectoire est borné en douceur (tanh) par la marge
+  for (let j = -demi; j <= demi; j++) poids.push(Math.exp(-0.5 * (j / (demi / 2)) ** 2));
+  for (let i = 0; i < n; i++) { let sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (let j = -demi; j <= demi; j++) { const k = i + j; if (k < 0 || k >= n) continue; const w = poids[j + demi]; sw += w; sx += w * j; sy += w * t[k]; sxx += w * j * j; sxy += w * j * t[k]; }
+    const d = sw * sxx - sx * sx, l = d > 1e-9 ? (sy * sxx - sx * sxy) / d : sy / sw;   // valeur de la droite au point i (j = 0)
+    p[i] = t[i] + marge * Math.tanh((l - t[i]) / marge); }
+  return p;
+}
+// correction à appliquer (fraction de l'image, à 15 i/s) : chemin lisse − trajectoire vraie
+function stabilite(voisins, n) {
+  const [tx, ty] = trajectoire(voisins, n), demi = 12;   // ±0,8 s à 15 i/s
+  const sx = cheminLisse(tx, MARGE_STAB, demi), sy = cheminLisse(ty, MARGE_STAB, demi);
+  return Array.from({ length: n }, (_, k) => [sx[k] - tx[k], sy[k] - ty[k]]);
+}
+// correction au temps t (secondes de la vidéo source), interpolée entre deux images analysées
+function correctionA(st, t) {
+  if (!st || !st.length) return null;
+  const f = Math.max(0, Math.min(st.length - 1, t * 15 - 0.5)), i = Math.floor(f), j = Math.min(st.length - 1, i + 1), a = f - i;
+  return [st[i][0] * (1 - a) + st[j][0] * a, st[i][1] * (1 - a) + st[j][1] * a];
+}
+
+// corr : correction de stabilisation [x, y] (fraction de l'image) ; la vidéo est alors agrandie de ZOOM et décalée, sans jamais montrer de bord
+function image(v, x, petit, vw = v.videoWidth, vh = v.videoHeight, rot = 0, corr = null) {
+  const w = OUT_W, h = OUT_H;
+  const gimbal = (dx, dy, dw, dh) => corr ? [dx - dw * (ZOOM - 1) / 2 + corr[0] * dw * ZOOM, dy - dh * (ZOOM - 1) / 2 + corr[1] * dh * ZOOM, dw * ZOOM, dh * ZOOM] : [dx, dy, dw, dh];
+  if (Math.abs(vw / vh - w / h) < 0.01) return poser(x, v, rot, ...gimbal(0, 0, w, h));
   // orientation différente : fond flou (petite image agrandie), vidéo entière au centre
   const p = petit.getContext('2d'), k = Math.max(petit.width / vw, petit.height / vh);
-  p.drawImage(v, (petit.width - vw * k) / 2, (petit.height - vh * k) / 2, vw * k, vh * k);
+  poser(p, v, rot, (petit.width - vw * k) / 2, (petit.height - vh * k) / 2, vw * k, vh * k);
   x.imageSmoothingQuality = 'high'; x.drawImage(petit, 0, 0, w, h);
-  const c = Math.min(w / vw, h / vh); x.drawImage(v, (w - vw * c) / 2, (h - vh * c) / 2, vw * c, vh * c);
+  const c = Math.min(w / vw, h / vh), r = [(w - vw * c) / 2, (h - vh * c) / 2, vw * c, vh * c];
+  if (!corr) return poser(x, v, rot, ...r);
+  x.save(); x.beginPath(); x.rect(...r); x.clip(); poser(x, v, rot, ...gimbal(...r)); x.restore();   // le cadre reste fixe, l'image bouge dedans
 }
 const chargerImage = src => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('logo introuvable')); i.src = src; });
 
-// ---------- rendu : la vidéo rejouée dans le canvas, enregistrée ----------
-async function rendre(videos, plans, fiche, av) {
+// ---------- ce qui se dessine par-dessus la vidéo (commun aux deux montages) ----------
+async function preparer(plans, fiche, k) {
   await Promise.all([document.fonts.load('700 40px Cinzel'), document.fonts.load('700 40px Montserrat')]);
   const logo = await chargerImage('visite/logo-blanc.png');
-  const tx = textes(fiche), T = dureeFinale(plans), total = T + FIN;
+  const tx = textes(fiche), T = dureeFinale(plans);
   const cal = calendrier(T, lents(plans), tx.titreC, tx.infos, tx.pts, tx.prixC);
-  window.__mesures.calendrier = cal.map(([k, a, b]) => [k.etiquette || k.grand, a, b]); window.__mesures.dureeMontee = T;
-  const cv = $('apercu'), x = cv.getContext('2d'), petit = document.createElement('canvas'); petit.width = 135; petit.height = 240;
+  window.__mesures.calendrier = cal.map(([c, a, b]) => [c.etiquette || c.grand, a, b]); window.__mesures.dureeMontee = T;
+  const cv = $('apercu'); cv.width = OUT_W * k; cv.height = OUT_H * k; const x = cv.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; /* 04/12 « préserve la qualité » */ const petit = document.createElement('canvas'); petit.width = 135; petit.height = 240;
   x.fillStyle = '#000'; x.fillRect(0, 0, OUT_W, OUT_H);
+  // chaque texte est dessiné UNE fois (comme les PNG de la version ordi), puis posé en fondu. Seul le bas de l'image porte du texte.
+  const Y0 = Math.round(OUT_H * 0.4), toile = () => { const c = document.createElement('canvas'); c.width = OUT_W * k; c.height = (OUT_H - Y0) * k; return c; };
+  const prets = cal.filter(([c]) => c !== tx.prixC).map(([c, a, b]) => { const t = toile(), cx = t.getContext('2d'); cx.setTransform(k, 0, 0, k, 0, -Y0 * k); calque(cx, c, 1); return [t, a, b]; });
+  const prixC = tx.prixC && cal.some(([c]) => c === tx.prixC) ? (() => { const t = toile(), cx = t.getContext('2d'); cx.setTransform(k, 0, 0, k, 0, -Y0 * k); calque(cx, tx.prixC, 1); return t; })() : null;
+  // le prix occupe les 4 dernières secondes de la visite (restant = temps qui reste avant la carte de fin)
+  const dessinerPrix = restant => { if (!prixC || restant > 4) return; x.globalAlpha = Math.max(0, Math.min(1, (4 - restant) / 0.4)); x.drawImage(prixC, 0, Y0, OUT_W, OUT_H - Y0); x.globalAlpha = 1; };
+  const fin = document.createElement('canvas'); fin.width = OUT_W * k; fin.height = OUT_H * k; const fx = fin.getContext('2d'); fx.scale(k, k); carteFin(fx, logo, tx.resume, 1, tx.prixC);
+  // 02/12 (l'utilisateur : « il n'y a pas le logo Cabinet Bonvallet en haut ») : le logo reste en haut pendant toute la visite
+  const haut = document.createElement("canvas"); haut.width = OUT_W * k; haut.height = 420 * k;
+  { const hx = haut.getContext('2d'); hx.scale(k, k); const lw = Math.round(OUT_W * 0.66), lh = Math.round(logo.naturalHeight * lw / logo.naturalWidth), lx = Math.round((OUT_W - lw) / 2);
+    hx.shadowColor = 'rgba(0,0,0,.55)'; hx.shadowBlur = 18; hx.drawImage(logo, lx, 70, lw, lh);
+    hx.font = "700 36px Montserrat"; hx.fillStyle = '#fff'; hx.textAlign = 'center'; hx.letterSpacing = '6px';
+    hx.fillText(fiche.mode === 'vente' ? 'À VENDRE' : 'À LOUER', OUT_W / 2, 70 + lh + 44); }
+  const dessinerCalques = tm => { x.drawImage(haut, 0, 0, OUT_W, 420); for (const [c, a, b] of prets) if (tm >= a && tm <= b) { x.globalAlpha = Math.max(0, Math.min(1, (tm - a) / 0.4, (b - tm) / 0.4)); x.drawImage(c, 0, Y0, OUT_W, OUT_H - Y0); x.globalAlpha = 1; } };
+  // la dernière image : fond noir, logo, le bien, téléphone et site, en fondu (0,6 s)
+  const dessinerFin = el => { x.fillStyle = '#000'; x.fillRect(0, 0, OUT_W, OUT_H); x.globalAlpha = Math.min(1, el / 0.6); x.drawImage(fin, 0, 0, OUT_W, OUT_H); x.globalAlpha = 1; };
+  return { cv, x, petit, T, total: T + FIN, dessinerCalques, dessinerPrix, dessinerFin };
+}
+
+// ---------- couper les longueurs (03/12, l'utilisateur : « trop longue », 1 min 47 contre 36 s pour la vidéo de référence) ----------
+// 1. Déjà vu : chaque seconde reçoit une empreinte (couleurs + forme de la bande du milieu, là où il n'y a ni logo ni texte).
+//    Une seconde qui ressemble à une seconde GARDÉE au moins 3 s plus tôt montre une pièce déjà vue, un retour en arrière ou
+//    une hésitation : elle part (par passages d'au moins 2 s).
+// 2. Si la visite dépasse encore 45 s : chaque passage est raccourci à la même longueur maximale (morceaux répartis), réglée
+//    pour tomber à 40 s. Jamais sous 30 s. l'utilisateur voit chaque coupe avant le montage et peut remettre un passage.
+const CIBLE_MAX = 45, CIBLE = 40, CIBLE_MIN = 30, RESSEMBLE = 0.85;
+// empreinte d'une image analysée (RGBA 216×384) : histogramme de couleurs 4×4×4 et petite image grise 8×12, bande 22 %–65 %
+function empreinteImage(d) {
+  const h = new Float32Array(64), f = new Float32Array(96), c = new Float32Array(96), y0 = Math.round(384 * 0.22), y1 = Math.round(384 * 0.65);
+  for (let y = y0; y < y1; y += 2) for (let x = 0; x < 216; x += 2) { const p = (y * 216 + x) * 4, j = Math.min(11, Math.floor((y - y0) * 12 / (y1 - y0))), i = Math.floor(x / 27);
+    h[(d[p] >> 6) * 16 + (d[p + 1] >> 6) * 4 + (d[p + 2] >> 6)]++; f[j * 8 + i] += 0.2126 * d[p] + 0.7152 * d[p + 1] + 0.0722 * d[p + 2]; c[j * 8 + i]++; }
+  for (let k = 0; k < 96; k++) f[k] /= c[k] || 1;
+  return { h, f };
+}
+// moyenne des empreintes d'une seconde → empreinte de la seconde (histogramme normalisé, forme centrée réduite)
+function empreinteSeconde(l) {
+  const h = new Float32Array(64), f = new Float32Array(96);
+  for (const e of l) { for (let k = 0; k < 64; k++) h[k] += e.h[k]; for (let k = 0; k < 96; k++) f[k] += e.f[k]; }
+  let s = 0; for (const v of h) s += v; for (let k = 0; k < 64; k++) h[k] /= s || 1;
+  let m = 0; for (const v of f) m += v; m /= 96; let q = 0; for (let k = 0; k < 96; k++) { f[k] -= m; q += f[k] * f[k]; } q = Math.sqrt(q) || 1; for (let k = 0; k < 96; k++) f[k] /= q;
+  return { h, f };
+}
+function ressemblance(a, b) { let i = 0, c = 0; for (let k = 0; k < 64; k++) i += Math.min(a.h[k], b.h[k]); for (let k = 0; k < 96; k++) c += a.f[k] * b.f[k]; return 0.5 * i + 0.5 * Math.max(0, c); }
+const dureePlan = p => p.reduce((s, [a, b, v]) => s + (b - a) / v, 0);
+const ote = (p, a, b) => p.flatMap(([x, y, v]) => y <= a || x >= b ? [[x, y, v]] : [[x, a, v], [b, y, v]].filter(([u, w]) => w - u > 0.05));
+// secondes[v][k] = empreinte de la seconde k de la vidéo v ; renvoie [{ v, a, b, raison, coupe }] (a, b en secondes de la vidéo v)
+function chercherCoupes(secondes, plans) {
+  const coupes = [], gardees = [];
+  secondes.forEach((ss, v) => {
+    const fin = plans[v][plans[v].length - 1][1], red = [];
+    ss.forEach((e, k) => { let m = 0; for (const g of gardees) if (g.v !== v || k - g.k >= 3) m = Math.max(m, ressemblance(e, g.e));
+      if (m >= RESSEMBLE && k >= 2) red.push(k); else gardees.push({ v, k, e }); });
+    const runs = []; for (const k of red) { const r = runs[runs.length - 1]; if (r && k - r[1] <= 1) r[1] = k + 1; else runs.push([k, k + 1]); }
+    // 03/12 (contre-vérification 2) : deux pièces semblables pourraient se confondre ; un long passage « déjà vu » n'est jamais coupé à plus de 60 %
+    for (const [a, b] of runs) if (b - a >= 2 && a < fin) { const deb = b - a > 4 ? Math.round((a + 0.4 * (b - a)) * 100) / 100 : a; coupes.push({ v, a: deb, b: Math.min(b, fin), raison: 'déjà vu' }); }
+  });
+  const reste = () => plans.map((p, v) => coupes.filter(c => c.v === v).reduce((q, c) => ote(q, c.a, c.b), p));
+  let r = reste(), total = r.reduce((s, p) => s + dureePlan(p), 0);
+  // 03/12 (essai sur la vidéo de l'utilisateur : garder seulement le DÉBUT d'un long passage faisait disparaître la salle de bains) :
+  // un passage trop long garde des morceaux répartis du début à la fin (un par tranche de 10 s), pour que chaque pièce traversée reste visible.
+  const garder = ([a, b, v], L) => { const d = (b - a) / v; if (d <= L + 1) return [];
+    // un morceau par tranche de 10 s du passage, 1,2 s au moins chacun ; le passage garde L secondes en tout (contre-vérification 2 : 1,8 s chacun faisait 108 s pour 10 min)
+    const n = Math.max(1, Math.min(Math.ceil(d / 10), Math.floor(L / 1.2))), m = L / n * v,
+    pas = (b - a - m) / Math.max(1, n - 1), o = [];
+    let x = a; for (let i = 0; i < n; i++) { const deb = n === 1 ? a : a + i * pas; if (deb > x + 0.05) o.push([x, deb]); x = deb + m; }
+    if (b > x + 0.05) o.push([x, b]); return o; };   // les morceaux coupés de ce passage
+  if (total > CIBLE_MAX) {
+    const avec = L => r.map(p => p.reduce((q, s) => garder(s, L).reduce((w, [x, y]) => ote(w, x, y), q), p));
+    const duree = L => avec(L).reduce((s, p) => s + dureePlan(p), 0);
+    let lo = 1.2, hi = 60; for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; if (duree(m) > CIBLE) hi = m; else lo = m; }
+    let L = lo; while (L < 60 && duree(L) < CIBLE_MIN) L += 0.25;
+    r.forEach((p, v) => { for (const s of p) for (const [x, y] of garder(s, L)) coupes.push({ v, a: Math.round(x * 100) / 100, b: Math.round(y * 100) / 100, raison: 'passage trop long' }); });
+    // beaucoup de petits passages (que L ne raccourcit pas) : on en garde une partie, répartie sur toute la visite
+    r = reste(); total = r.reduce((s, p) => s + dureePlan(p), 0);
+    if (total > CIBLE_MAX) { let budget = 0;
+      r.forEach((p, v) => { for (const [a, b, vit] of p) { const d = (b - a) / vit; budget += d * CIBLE / total;
+        if (budget >= d * 0.5) budget -= d; else coupes.push({ v, a, b, raison: 'passage trop long' }); } }); }
+  }
+  coupes.sort((x, y) => x.v - y.v || x.a - y.a);
+  // deux coupes qui se touchent n'en font qu'une (l'utilisateur les remet d'un seul geste)
+  const unies = []; for (const c of coupes) { const d = unies[unies.length - 1];
+    if (d && d.v === c.v && c.a <= d.b + 0.3) { d.b = Math.max(d.b, c.b); if (c.raison !== d.raison) d.raison = 'déjà vu, passage trop long'; } else unies.push({ ...c }); }
+  unies.forEach(c => { c.coupe = true; });
+  return unies;
+}
+const avecCoupes = (plans, coupes) => plans.map((p, v) => coupes.filter(c => c.v === v && c.coupe).reduce((q, c) => ote(q, c.a, c.b), p));
+
+// ---------- montage IMAGE PAR IMAGE (03/12) ----------
+// La vidéo de l'utilisateur (1 min 47, faite sur son iPhone) avait ~500 images figées : l'ancien montage rejouait la vidéo EN DIRECT et
+// le téléphone ne suivait pas le temps réel. Ici aucune horloge : chaque image de sortie (30 i/s) est calculée, dessinée puis encodée,
+// aussi lentement qu'il le faut. Lecture du fichier : mp4box.js (BSD-3) ; décodage VideoDecoder ; encodage VideoEncoder H.264 ;
+// écriture du MP4 : mp4-muxer (MIT). Les deux bibliothèques sont dans visite/ (pas de CDN : la page a une CSP stricte).
+const IPS = 30, SORTIE_W = OUT_W * K, SORTIE_H = OUT_H * K;
+const DEBIT = 28e6;   // 4K à 30 i/s : ~28 Mb/s, ~3,5 Mo par seconde de vidéo
+const nonGere = m => Object.assign(new Error(m), { repli: true });   // le téléphone ne sait pas : on repasse par l'ancien montage
+let codecSortie = null;
+async function webcodecsPossible() {
+  if (!window.VideoEncoder || !window.VideoDecoder || !window.VideoFrame || !window.MP4Box || !window.Mp4Muxer) return false;
+  for (const codec of ['avc1.640033', 'avc1.640034', 'avc1.4d0033'])   // High 5.1, High 5.2, Main 5.1 : niveaux qui acceptent 2160×3840
+    try { if ((await VideoEncoder.isConfigSupported({ codec, width: SORTIE_W, height: SORTIE_H, bitrate: DEBIT, framerate: IPS })).supported) { codecSortie = codec; return true; } } catch (e) {}
+  return false;
+}
+// lit seulement la table des images (boîte moov), pas la vidéo : les octets de chaque image se lisent ensuite au fil du montage
+async function demultiplexer(blob) {
+  const lire = (a, b) => blob.slice(a, b).arrayBuffer();
+  const mp4 = MP4Box.createFile(); let info = null, err = null;
+  mp4.onReady = i => { info = i; }; mp4.onError = e => { err = e; };
+  const moofs = [], tete = [];   // 03/12 : la vidéo de l'utilisateur sort de Safari (MediaRecorder) en MP4 « par morceaux » : la table des images est dans chaque moof
+  for (let pos = 0; pos + 8 <= blob.size;) {   // boîtes de premier niveau : on ne donne à mp4box que ftyp et moov, et on garde les moof (petites)
+    const d = new DataView(await lire(pos, pos + 16)); let taille = d.getUint32(0); const nom = String.fromCharCode(d.getUint8(4), d.getUint8(5), d.getUint8(6), d.getUint8(7));
+    if (taille === 1) taille = Number(d.getBigUint64(8)); else if (taille === 0) taille = blob.size - pos;
+    if (taille < 8) break;
+    if (nom === 'ftyp' || nom === 'moov') tete.push(await lire(pos, pos + taille));
+    else if (nom === 'moof') moofs.push([pos, await lire(pos, pos + taille)]);
+    pos += taille;
+  }
+  // 03/12 : sur l'iPhone, moov est souvent APRÈS les images (mdat). mp4box lit dans l'ordre du fichier : on lui donne ftyp et moov
+  // collés au début (les positions des images sont écrites en clair dans moov, elles restent justes)
+  { const u = new Uint8Array(tete.reduce((s, b) => s + b.byteLength, 0)); let o = 0; for (const b of tete) { u.set(new Uint8Array(b), o); o += b.byteLength; } const b = u.buffer; b.fileStart = 0; mp4.appendBuffer(b); }
+  mp4.flush();
+  if (err || !info || !info.videoTracks.length) throw nonGere('vidéo illisible (' + (err || 'pas de piste vidéo') + ')');
+  const piste = info.videoTracks[0], trak = mp4.getTrackById(piste.id);
+  let description;
+  for (const e of trak.mdia.minf.stbl.stsd.entries) { const box = e.avcC || e.hvcC || e.vpcC || e.av1C;
+    if (box) { const s = new (MP4Box.DataStream || DataStream)(undefined, 0, (MP4Box.DataStream || DataStream).BIG_ENDIAN); box.write(s); description = new Uint8Array(s.buffer, 8); break; } }
+  const config = { codec: piste.codec, description };
+  const ok = await VideoDecoder.isConfigSupported(config).then(r => r.supported, () => false);
+  if (!ok) throw nonGere('format de vidéo non décodable ici : ' + piste.codec);
+  const m = piste.matrix || [65536, 0, 0, 0, 65536, 0], rot = Math.round(Math.atan2(m[1], m[0]) / (Math.PI / 2)) * (Math.PI / 2);
+  const ts = piste.timescale, echantillons = trak.samples.length ? trak.samples.map(s => ({ o: s.offset, n: s.size, t: s.cts / ts, cle: s.is_sync })) : morceauxMp4(mp4, moofs, piste.id, ts);
+  if (!echantillons.length) throw nonGere('vidéo illisible (aucune image trouvée)');
+  echantillons.sort((a, b) => a.o - b.o);   // ordre du fichier = ordre de décodage
+  const t0 = Math.min(...echantillons.map(s => s.t));   // la première image affichée tombe à 0, comme pour <video>
+  for (const s of echantillons) s.t -= t0;
+  return { config, rot, echantillons };
+}
+// MP4 par morceaux : chaque moof dit où sont ses images (trun), à partir de quelle date (tfdt), avec les valeurs par défaut (tfhd, trex)
+function morceauxMp4(mp4, moofs, id, ts) {
+  const trex = ((mp4.moov.mvex && mp4.moov.mvex.trexs) || []).find(x => x.track_id === id) || {}, e = [];
+  const boites = (d, a, b, f) => { while (a + 8 <= b) { const n = d.getUint32(a), nom = String.fromCharCode(d.getUint8(a + 4), d.getUint8(a + 5), d.getUint8(a + 6), d.getUint8(a + 7)); if (n < 8) return; f(nom, a + 8, a + n); a += n; } };
+  let dts = 0;
+  for (const [pos, buf] of moofs) {
+    const d = new DataView(buf);
+    boites(d, 8, buf.byteLength, (nom, a, b) => { if (nom !== 'traf') return;
+      let h = null; const truns = [];
+      boites(d, a, b, (n2, x, y) => {
+        const v = d.getUint8(x), fl = d.getUint32(x) & 0xffffff; let p = x + 4;
+        if (n2 === 'tfhd') { h = { fl, id: d.getUint32(p) }; p += 4;
+          if (fl & 1) { h.base = Number(d.getBigUint64(p)); p += 8; } if (fl & 2) p += 4;
+          if (fl & 8) { h.dur = d.getUint32(p); p += 4; } if (fl & 0x10) { h.taille = d.getUint32(p); p += 4; } if (fl & 0x20) { h.drap = d.getUint32(p); p += 4; } }
+        else if (n2 === 'tfdt') dts = v === 1 ? Number(d.getBigUint64(p)) : d.getUint32(p);
+        else if (n2 === 'trun') truns.push({ v, fl, p });
+      });
+      if (!h || h.id !== id) return;
+      const base = h.fl & 1 ? h.base : pos;
+      for (const r of truns) {
+        let p = r.p; const nb = d.getUint32(p); p += 4; let o = base;
+        if (r.fl & 1) { o = base + d.getInt32(p); p += 4; }
+        let premier = null; if (r.fl & 4) { premier = d.getUint32(p); p += 4; }
+        for (let k = 0; k < nb; k++) {
+          let du = h.dur ?? trex.default_sample_duration ?? 0, n = h.taille ?? trex.default_sample_size ?? 0, f = k === 0 && premier != null ? premier : h.drap ?? trex.default_sample_flags ?? 0, c = 0;
+          if (r.fl & 0x100) { du = d.getUint32(p); p += 4; } if (r.fl & 0x200) { n = d.getUint32(p); p += 4; } if (r.fl & 0x400) { f = d.getUint32(p); p += 4; }
+          if (r.fl & 0x800) { c = r.v ? d.getInt32(p) : d.getUint32(p); p += 4; }
+          e.push({ o, n, t: (dts + c) / ts, cle: !((f >> 16) & 1) }); o += n; dts += du;
+        }
+      }
+    });
+  }
+  return e;
+}
+// donne les images de la vidéo dans l'ordre d'affichage, de « debut » à « fin » (secondes), sans jamais en garder plus de quelques-unes
+async function* imagesSource(blob, src, debut, fin) {
+  const { config, echantillons: e } = src;
+  let k = 0; for (let i = 0; i < e.length; i++) if (e[i].cle && e[i].t <= debut + 1e-3) k = i;   // dernière image clé avant le début
+  const q = [], PROFOND = 6; let err = null, reveil = null, vide = false, purge = null, dernier = -Infinity;
+  const sonner = () => { const r = reveil; reveil = null; r && r(); };
+  const dec = new VideoDecoder({ output: f => { if (f.timestamp / 1e6 < debut - 0.5) f.close(); else q.push(f); sonner(); }, error: x => { err = x; sonner(); } });
+  dec.configure(config);
+  let bloc = null, bA = 0, bB = 0;   // morceau du fichier en mémoire (4 Mo), relu au fil de l'eau
+  const octets = async (o, n) => { if (!bloc || o < bA || o + n > bB) { bA = o; bB = Math.min(blob.size, o + Math.max(n, 4 << 20)); bloc = new Uint8Array(await blob.slice(bA, bB).arrayBuffer()); } return bloc.subarray(o - bA, o - bA + n); };
+  try {
+    for (;;) {
+      // 03/12 (saccades, vidéo iPhone 60 i/s en HEVC) : le décodeur rend les images dans l ordre de DÉCODAGE (images B), pas d affichage.
+      // On garde quelques images d avance et on donne toujours la plus ancienne ; une image qui arrive en retard est jetée.
+      while (q.length < PROFOND && !vide) {
+        if (err) throw err;
+        if (k < e.length && e[k].t <= fin + 1) {
+          if (dec.decodeQueueSize < 4) { const s = e[k++]; dec.decode(new EncodedVideoChunk({ type: s.cle ? 'key' : 'delta', timestamp: Math.round(s.t * 1e6), data: await octets(s.o, s.n) })); continue; }
+        } else if (!purge) purge = dec.flush().then(() => { vide = true; sonner(); }, x => { err = x; sonner(); });
+        await new Promise(r => { reveil = r; setTimeout(sonner, 10); });
+      }
+      if (err) throw err;
+      if (!q.length) return;
+      q.sort((a, b) => a.timestamp - b.timestamp);
+      const f = q.shift(); if (f.timestamp < dernier) { f.close(); continue; } dernier = f.timestamp;
+      yield f;
+    }
+  } finally { for (const f of q) f.close(); if (dec.state !== 'closed') dec.close(); }
+}
+async function rendreImages(videos, plans, fiche, av, stabs) {
+  const sources = []; for (const v of videos) sources.push(await demultiplexer(v.blob));   // avant tout dessin : un format refusé repasse par l'ancien montage
+  const P = await preparer(plans, fiche, K), { cv, x, petit } = P;
+  const morceaux = [];   // sortie MP4 écrite par morceaux ; la seule réécriture (taille de mdat) tombe dans un morceau déjà gardé
+  const cible = new Mp4Muxer.StreamTarget({ chunked: true, onData: (d, pos) => {
+    const m = morceaux.find(c => pos >= c.pos && pos < c.pos + c.d.length);
+    if (m) m.d.set(d, pos - m.pos); else morceaux.push({ pos, d: new Uint8Array(d) }); } });
+  const mux = new Mp4Muxer.Muxer({ target: cible, fastStart: false, video: { codec: 'avc', width: SORTIE_W, height: SORTIE_H, frameRate: IPS } });
+  let err = null;
+  const enc = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: e => { err = e; } });
+  enc.configure({ codec: codecSortie, width: SORTIE_W, height: SORTIE_H, bitrate: DEBIT, framerate: IPS, latencyMode: 'quality', avc: { format: 'avc' } });
+  // page cachée : on s'arrête et on attend qu'elle revienne (le téléphone n'a rien à rattraper : pas d'horloge)
+  let cache = false, revenir = null;
+  reprise = vue => { cache = !vue; if (vue && revenir) { const r = revenir; revenir = null; r(); } };
+  const nT = Math.round(P.T * IPS), nTotal = nT + Math.round(FIN * IPS);
+  let n = 0;
+  const poserImage = async () => {
+    if (err) throw err;
+    if (cache) await new Promise(r => { revenir = r; });
+    while (enc.encodeQueueSize > 3) { await new Promise(r => setTimeout(r, 4)); if (err) throw err; }
+    const f = new VideoFrame(cv, { timestamp: Math.round(n * 1e6 / IPS), duration: Math.round(1e6 / IPS) });
+    enc.encode(f, { keyFrame: n % (IPS * 2) === 0 }); f.close();
+    n++; if (n % 6 === 0) { av(Math.min(1, n / nTotal)); await new Promise(r => setTimeout(r, 0)); }   // la barre avance, la page respire
+  };
+  try {
+    let decalage = 0;
+    for (let i = 0; i < videos.length; i++) {
+      const plan = plans[i], D = plan.reduce((s, [a, b, v]) => s + (b - a) / v, 0), nFin = i === videos.length - 1 ? nT : Math.round((decalage + D) * IPS);
+      let avant = 0; const cumul = plan.map(([a, b, v]) => { const c = avant; avant += (b - a) / v; return c; });
+      const src = sources[i], it = imagesSource(videos[i].blob, src, plan[0][0], plan[plan.length - 1][1]);
+      let cour = (await it.next()).value, suiv = cour && (await it.next()).value, seg = 0;
+      if (!cour) throw new Error('aucune image lue dans la vidéo ' + (i + 1));
+      const [vw, vh] = Math.abs(Math.sin(src.rot)) > 0.5 ? [cour.displayHeight, cour.displayWidth] : [cour.displayWidth, cour.displayHeight];
+      try {
+        for (; n < nFin;) {
+          const tm = n / IPS, u = tm - decalage;   // temps de SORTIE exact → temps dans la vidéo source, selon le plan
+          while (seg < plan.length - 1 && u >= cumul[seg + 1]) seg++;
+          const s = plan[seg][0] + (u - cumul[seg]) * plan[seg][2];
+          while (suiv && suiv.timestamp / 1e6 <= s + 1e-3) { cour.close(); cour = suiv; suiv = (await it.next()).value; }
+          image(cour, x, petit, vw, vh, src.rot, correctionA(stabs && stabs[i], s)); P.dessinerCalques(tm); P.dessinerPrix(P.T - tm);
+          await poserImage();
+        }
+      } finally { cour && cour.close(); suiv && suiv.close(); await it.return(); }
+      decalage += D;
+    }
+    for (let j = 0; n < nTotal; j++) { P.dessinerFin(j / IPS); await poserImage(); }
+    await enc.flush(); if (err) throw err;
+    mux.finalize();
+  } finally { if (enc.state !== 'closed') enc.close(); }
+  morceaux.sort((a, b) => a.pos - b.pos);
+  window.__mesures.chemin = 'images'; window.__mesures.imagesSortie = n;
+  return new Blob(morceaux.map(m => m.d), { type: 'video/mp4' });
+}
+async function rendre(videos, plans, fiche, av, stabs) {
+  if (await webcodecsPossible()) {
+    try { return await rendreImages(videos, plans, fiche, av, stabs); }
+    catch (e) { window.__mesures.repli = (e && e.message) || String(e); }   // 03/12 (contre-vérification 2) : décodeur, encodeur ou muxer, toute erreur repasse par le montage en direct
+  } else window.__mesures.repli = 'WebCodecs absent';
+  window.__mesures.chemin = 'direct';
+  return rendreDirect(videos, plans, fiche, av, stabs);
+}
+
+// ---------- repli : la vidéo rejouée EN DIRECT dans le canvas, enregistrée (MediaRecorder, 1080×1920) ----------
+async function rendreDirect(videos, plans, fiche, av, stabs) {
+  const P = await preparer(plans, fiche, 1), { cv, x, petit, T, total, dessinerCalques, dessinerPrix } = P;
   const type = ['video/mp4', 'video/webm'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
   if (!type || !cv.captureStream) throw new Error("ce téléphone ne sait pas enregistrer de vidéo depuis une page (MediaRecorder absent)");
   const flux = cv.captureStream(30), rec = new MediaRecorder(flux, { mimeType: type, videoBitsPerSecond: 8e6 }), morceauxRec = [];
   rec.ondataavailable = e => e.data && e.data.size && morceauxRec.push(e.data);
   const arrete = new Promise(ok => { rec.onstop = ok; });
-  // chaque texte est dessiné UNE fois (comme les PNG de la version ordi), puis posé en fondu : dessiner l'ombre à chaque image
-  // coûtait trop cher et WebKit figeait la lecture de la vidéo (essai du 02/12). Seul le bas de l'image porte du texte.
-  const Y0 = Math.round(OUT_H * 0.4), toile = () => { const c = document.createElement('canvas'); c.width = OUT_W; c.height = OUT_H - Y0; return c; };
-  const prets = cal.filter(([k]) => k !== tx.prixC).map(([k, a, b]) => { const c = toile(), cx = c.getContext('2d'); cx.translate(0, -Y0); calque(cx, k, 1); return [c, a, b]; });
-  // 02/12 : le prix suit la FIN RÉELLE de la dernière vidéo (temps restant d'après la position dans la vidéo), pas l'horloge calculée :
-  // dans WebKit la lecture ne tient pas toujours la vitesse prévue et le prix calé sur l'horloge n'apparaissait jamais (essai du 02/12).
-  const prixC = tx.prixC && cal.some(([k]) => k === tx.prixC) ? (() => { const c = toile(), cx = c.getContext('2d'); cx.translate(0, -Y0); calque(cx, tx.prixC, 1); return c; })() : null;
-  const dessinerPrix = restant => { if (!prixC || restant > 4) return; x.globalAlpha = Math.max(0, Math.min(1, (4 - restant) / 0.4)); x.drawImage(prixC, 0, Y0); x.globalAlpha = 1; };
-  const fin = document.createElement('canvas'); fin.width = OUT_W; fin.height = OUT_H; carteFin(fin.getContext('2d'), logo, tx.resume, 1, tx.prixC);
-  // 02/12 (Lenny : « il n'y a pas le logo Cabinet Bonvallet en haut ») : le logo reste en haut pendant toute la visite, comme sur le montage à la main
-  const haut = document.createElement("canvas"); haut.width = OUT_W; haut.height = 420;
-  { const hx = haut.getContext('2d'), lw = Math.round(OUT_W * 0.66), lh = Math.round(logo.naturalHeight * lw / logo.naturalWidth), lx = Math.round((OUT_W - lw) / 2);
-    hx.shadowColor = 'rgba(0,0,0,.55)'; hx.shadowBlur = 18; hx.drawImage(logo, lx, 70, lw, lh);
-    hx.font = "700 36px Montserrat"; hx.fillStyle = '#fff'; hx.textAlign = 'center'; hx.letterSpacing = '6px';
-    hx.fillText(fiche.mode === 'vente' ? 'À VENDRE' : 'À LOUER', OUT_W / 2, 70 + lh + 44); }
-  const dessinerCalques = tm => { x.drawImage(haut, 0, 0); for (const [c, a, b] of prets) if (tm >= a && tm <= b) { x.globalAlpha = Math.max(0, Math.min(1, (tm - a) / 0.4, (b - tm) / 0.4)); x.drawImage(c, 0, Y0); x.globalAlpha = 1; } };
   let decalage = 0;
   for (let i = 0; i < videos.length; i++) {
     const plan = plans[i], v = ouvrir(videos[i].blob, 'auto');
@@ -424,9 +748,9 @@ async function rendre(videos, plans, fiche, av) {
       const tour = (maintenant, md) => {
         if (fini) return;
         const ct = md && md.mediaTime != null ? md.mediaTime : v.currentTime;
-        while (seg < plan.length - 1 && ct >= plan[seg][1]) { seg++; v.playbackRate = plan[seg][2]; (window.__mesures.changements = window.__mesures.changements || []).push([Math.round(performance.now()), +ct.toFixed(2), plan[seg][2]]); }
+        while (seg < plan.length - 1 && ct >= plan[seg][1]) { seg++; v.playbackRate = plan[seg][2]; if (plan[seg][0] > ct + 0.1) v.currentTime = plan[seg][0]; (window.__mesures.changements = window.__mesures.changements || []).push([Math.round(performance.now()), +ct.toFixed(2), plan[seg][2]]); }
         const tm = decalage + cumul[seg] + Math.max(0, ct - plan[seg][0]) / plan[seg][2];
-        image(v, x, petit); dessinerCalques(tm); dessinerPrix(T - tm);   // 03/12 : temps restant sur le montage ENTIER (tm suit la position dans la vidéo, pas l'horloge), plus seulement la dernière vidéo av(Math.min(1, tm / total));
+        image(v, x, petit, undefined, undefined, 0, correctionA(stabs && stabs[i], ct)); dessinerCalques(tm); dessinerPrix(T - tm); av(Math.min(1, tm / total));
         if (v.ended || ct >= finPlan - 0.02) return finir();
         suivant();
       };
@@ -437,28 +761,67 @@ async function rendre(videos, plans, fiche, av) {
     lacher(v);
     if (i < videos.length - 1) rec.pause();
   }
-  // la dernière image : fond noir, logo, le bien, téléphone et site, en fondu (0,6 s) pendant 3 s
   await new Promise(ok => { let t0 = performance.now(), pause = 0, cache = null;
     reprise = vue => { if (!vue) { cache = performance.now(); rec.state === 'recording' && rec.pause(); } else if (cache) { pause += performance.now() - cache; cache = null; rec.state === 'paused' && rec.resume(); } };
-    const tour = () => { if (cache) return requestAnimationFrame(tour); const el = (performance.now() - t0 - pause) / 1000; x.fillStyle = '#000'; x.fillRect(0, 0, OUT_W, OUT_H); x.globalAlpha = Math.min(1, el / 0.6); x.drawImage(fin, 0, 0); x.globalAlpha = 1; av(Math.min(1, (T + el) / total)); if (el >= FIN) ok(); else requestAnimationFrame(tour); };
+    const tour = () => { if (cache) return requestAnimationFrame(tour); const el = (performance.now() - t0 - pause) / 1000; P.dessinerFin(el); av(Math.min(1, (T + el) / total)); if (el >= FIN) ok(); else requestAnimationFrame(tour); };
     tour(); });
   reprise = null; rec.stop(); await arrete;
   return new Blob(morceauxRec, { type: rec.mimeType || type });
 }
+
+// ---------- écran des coupes : l'utilisateur voit ce qui part et peut remettre un passage ----------
+const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const dureeTxt = s => s >= 60 ? Math.floor(s / 60) + ' min ' + String(Math.round(s % 60)).padStart(2, '0') : Math.round(s) + ' s';
+function verifierCoupes(coupes, plans, vigs, change) {
+  return new Promise(ok => {
+    const ul = $('cListe'); ul.textContent = '';
+    const resume = () => { const avant = plans.reduce((s, p) => s + dureePlan(p), 0), apres = avecCoupes(plans, coupes).reduce((s, p) => s + dureePlan(p), 0);
+      $('cResume').textContent = `La visite passe de ${dureeTxt(avant)} à ${dureeTxt(apres)}. Touche « Remettre » pour garder un passage.`; };
+    for (const c of coupes) {
+      const li = document.createElement('li'), img = document.createElement('img'), nom = document.createElement('div'), b = document.createElement('button');
+      img.alt = ''; img.src = (vigs[c.v] && vigs[c.v][Math.min(vigs[c.v].length - 1, Math.floor((c.a + c.b) / 2))]) || '';
+      nom.className = 'nom'; const t1 = document.createElement('b'), t2 = document.createElement('span');
+      t1.textContent = (plans.length > 1 ? 'Vidéo ' + (c.v + 1) + ' · ' : '') + mmss(c.a) + ' → ' + mmss(c.b); t2.textContent = c.raison + ' · ' + dureeTxt(c.b - c.a); nom.append(t1, t2);
+      b.type = 'button'; b.className = 'mini';
+      const maj = () => { b.textContent = c.coupe ? 'Remettre' : 'Couper'; li.classList.toggle('garde', !c.coupe); resume(); };
+      b.onclick = () => { c.coupe = !c.coupe; maj(); change && change(); };
+      li.append(img, nom, b); ul.append(li); maj();
+    }
+    $('bMonter').onclick = () => ok();
+    montrer('eCoupes');
+  });
+}
+
+// ---------- 03/12 (contre-vérification 2) : l'analyse et les choix « Remettre » restent dans la base du téléphone ----------
+// Une interruption ou « Corriger la fiche » reprend sans refaire l'analyse ni perdre les choix ; seul le montage est refait.
+// Elle ne sert que pour les MÊMES vidéos (une vidéo ajoutée ou retirée relance l'analyse).
+let analyseMemoire = null;
+async function garderAnalyse(a) { try { await db('resultat', 'readwrite', s => s.put(a, 'analyse')); analyseMemoire = null; } catch (e) { analyseMemoire = a; } }
+async function lireAnalyse(ids) { let a = analyseMemoire; if (!a) { try { a = await db('resultat', 'readonly', s => s.get('analyse')); } catch (e) { a = null; } }
+  return a && a.ids && a.ids.join('|') === ids.join('|') ? a : null; }
+// défaut 10 : un enregistrement réussi efface la copie en mémoire, sinon l'ancienne vidéo repasserait devant
+async function garderResultat(r) { try { await db('resultat', 'readwrite', s => s.put(r, 'final')); resultatMemoire = null; } catch (e) { resultatMemoire = r; } }
 
 // ---------- Terminer : analyse puis montage ----------
 $('bTerminer').onclick = async () => {
   const videos = (await lesVideos()).filter(x => x.blob); if (!videos.length) return;
   etat.etape = 'travail'; garder(); montrer('eTravail'); travailEnCours = true; eveil();
   try {
-    const t0 = performance.now(), plans = [];
-    for (let i = 0; i < videos.length; i++) { const r = await analyser(videos[i].blob, p => avance('Analyse…', (i + p) / videos.length)); plans.push(r.plan); }
-    const t1 = performance.now(); window.__mesures.plans = plans; window.__mesures.analyseMs = Math.round(t1 - t0);
-    avance('Montage…', 0);
-    const blob = await rendre(videos, plans, etat.fiche || {}, p => avance('Montage…', p));
+    const t0 = performance.now(), ids = videos.map(x => x.id);
+    let a = await lireAnalyse(ids); window.__mesures.analyseReprise = !!a;
+    if (!a) {
+      const plans = [], stabs = [], secs = [], vigs = [];
+      for (let i = 0; i < videos.length; i++) { const r = await analyser(videos[i].blob, p => avance('Analyse…', (i + p) / videos.length)); plans.push(r.plan); stabs.push(r.stab); secs.push(r.secondes); vigs.push(r.vignettes); }
+      a = { ids, plans, stabs, secs, vigs, coupes: chercherCoupes(secs, plans), valide: false }; await garderAnalyse(a);
+    }
+    const t1 = performance.now(), { plans } = a, coupes = [], stabs = null; /* 04/12, l'utilisateur : « pas de cut » et « retire le truc qui évite les tremblements, ça empire » : toute la visite, image entière sans zoom, seule la vitesse change */ window.__mesures.plans = plans; window.__mesures.analyseMs = Math.round(t1 - t0);
+    if (coupes.length && !a.valide) { await verifierCoupes(coupes, plans, a.vigs, () => garderAnalyse(a)); a.valide = true; await garderAnalyse(a); }
+    window.__mesures.coupes = coupes.map(c => [c.v, c.a, c.b, c.raison, c.coupe]); const plansM = avecCoupes(plans, coupes); window.__mesures.plansMontes = plansM;
+    montrer('eTravail'); avance('Montage…', 0);
+    const blob = await rendre(videos, plansM, etat.fiche || {}, p => avance('Montage…', p), stabs);
     window.__mesures.montageMs = Math.round(performance.now() - t1);
     const r = { blob, nom: nomFichier(blob.type), annonce: annonce(etat.fiche || {}) };
-    try { await db('resultat', 'readwrite', s => s.put(r, 'final')); } catch (e) { resultatMemoire = r; }
+    await garderResultat(r);
     etat.etape = 'prete'; garder(); await ouvrirPrete();
   } catch (e) {
     etat.etape = 'visite'; garder(); await ouvrirVisite(); $('vMessage').textContent = 'Le montage a échoué : ' + ((e && e.message) || e);
@@ -483,7 +846,7 @@ $('bEnregistrer').onclick = async () => {
   }
   $('lien').click();   // sinon : téléchargement simple
 };
-// 03/12 (Lenny : « ajoute la correction de la fiche ») : retour à la fiche sans perdre les vidéos filmées, puis nouveau montage
+// 03/12 (l'utilisateur : « ajoute la correction de la fiche ») : retour à la fiche sans perdre les vidéos filmées, puis nouveau montage
 $('bCorriger').onclick = () => { etat.etape = 'fiche'; etat.correction = true; garder(); $('bCommencer').textContent = 'Valider la fiche'; montrer('eFiche'); };
 $('bOrdi').onclick = () => { $('nOrdi').hidden = !$('nOrdi').hidden; };
 $('bCopier').onclick = async () => { const t = $('annonce'); try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand('copy'); } $('bCopier').textContent = 'Annonce copiée ✓'; setTimeout(() => { $('bCopier').textContent = "Copier l'annonce"; }, 2000); };
@@ -496,7 +859,7 @@ $('bNouvelle').onclick = async () => {
 // ---------- démarrage : on revient où on en était ----------
 remplirFiche(etat.fiche);
 if (etat.etape === 'visite') ouvrirVisite();
-else if (etat.etape === 'travail') { etat.etape = 'visite'; garder(); ouvrirVisite().then(() => { $('vMessage').textContent = 'Le montage a été interrompu. Touche « Terminer » pour le relancer.'; }); }
+else if (etat.etape === 'travail') { etat.etape = 'visite'; garder(); ouvrirVisite().then(() => { $('vMessage').textContent = 'Le montage a été interrompu. Touche « Terminer » pour le reprendre : l\u2019analyse déjà faite et tes choix sont gardés.'; }); }
 else if (etat.etape === 'prete') ouvrirPrete();
 else montrer('eFiche');
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('visite-sw.js', { scope: './visite' }).catch(() => {});
